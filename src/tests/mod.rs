@@ -7,6 +7,7 @@ mod test_input_backend;
 
 mod animations;
 mod binds;
+mod canopa_niri;
 mod floating;
 mod foreign_toplevel;
 mod fullscreen;

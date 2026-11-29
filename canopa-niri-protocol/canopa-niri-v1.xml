@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="canopa_niri_v1">
+  <description summary="what a desktop shell needs from niri beyond standard protocols">
+    Adds the niri state that wlr-foreign-toplevel-management-unstable-v1 and
+    ext-workspace-v1 do not carry: niri's window and workspace ids, which
+    workspace holds a window, the scrolling layout and the overview. A shell
+    reads everything else from those standard protocols and attaches the
+    objects below to their handles, so one event stream describes the
+    desktop. The ids are the ones niri's IPC uses, so a client can still send
+    niri IPC actions for what no protocol covers.
+
+    Ids are 64-bit, split into two 32-bit halves. Id 0 never names a window
+    or workspace and means "none".
+
+    The global is only offered to unsandboxed clients.
+  </description>
+
+  <interface name="canopa_niri_v1" version="1">
+    <description summary="extension manager">
+      Sends the overview state on bind and whenever it changes.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Objects created through the manager remain valid.
+      </description>
+    </request>
+
+    <request name="get_toplevel">
+      <description summary="extend a wlr toplevel handle">
+        Creates an object that reports niri's view of the handle's window. It
+        sends its initial state, then updates, each batch followed by done.
+        Once the handle is closed the object sends nothing more.
+      </description>
+      <arg name="id" type="new_id" interface="canopa_niri_toplevel_v1"/>
+      <arg name="toplevel" type="object" interface="zwlr_foreign_toplevel_handle_v1"/>
+    </request>
+
+    <request name="get_workspace">
+      <description summary="extend an ext-workspace handle">
+        Creates an object that reports niri's view of the handle's workspace.
+        It sends its initial state, then updates, each batch followed by done.
+        Once the handle is removed the object sends nothing more.
+      </description>
+      <arg name="id" type="new_id" interface="canopa_niri_workspace_v1"/>
+      <arg name="workspace" type="object" interface="ext_workspace_handle_v1"/>
+    </request>
+
+    <event name="overview">
+      <description summary="whether the overview is open"/>
+      <arg name="open" type="uint" summary="1 if open, 0 if closed"/>
+    </event>
+
+    <event name="overview_typed">
+      <description summary="text typed in the overview">
+        Sent when the overview is configured to emit typed text instead of
+        handling it. The shell is expected to start a search with it.
+      </description>
+      <arg name="text" type="string"/>
+    </event>
+
+    <event name="workspace_label_clicked">
+      <description summary="a workspace label was clicked in the overview">
+        Sent when a workspace label is clicked without being dragged. The
+        shell is expected to offer to rename the workspace.
+      </description>
+      <arg name="id_hi" type="uint"/>
+      <arg name="id_lo" type="uint"/>
+    </event>
+  </interface>
+
+  <interface name="canopa_niri_toplevel_v1" version="1">
+    <description summary="niri's view of a window"/>
+
+    <enum name="state" bitfield="true">
+      <entry name="floating" value="1" summary="in the floating layout"/>
+      <entry name="urgent" value="2" summary="requested attention"/>
+      <entry name="scratchpad" value="4" summary="in the scratchpad, shown or hidden"/>
+    </enum>
+
+    <enum name="pin_side">
+      <entry name="none" value="0"/>
+      <entry name="left" value="1"/>
+      <entry name="right" value="2"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the object"/>
+    </request>
+
+    <event name="id">
+      <description summary="niri's window id">
+        Sent once, first. It does not change.
+      </description>
+      <arg name="id_hi" type="uint"/>
+      <arg name="id_lo" type="uint"/>
+    </event>
+
+    <event name="workspace">
+      <description summary="the workspace holding the window">
+        Id 0 while the window has no workspace, as during an interactive move.
+      </description>
+      <arg name="id_hi" type="uint"/>
+      <arg name="id_lo" type="uint"/>
+    </event>
+
+    <event name="state">
+      <arg name="state" type="uint" enum="state"/>
+    </event>
+
+    <event name="pinned">
+      <description summary="the view edge the window's column is pinned to"/>
+      <arg name="side" type="uint" enum="pin_side"/>
+    </event>
+
+    <event name="layout">
+      <description summary="the window's place and size">
+        Column and tile are 1-based; both are 0 for windows outside the
+        scrolling layout. The tile size includes borders and decorations,
+        the window size is the window's own geometry.
+      </description>
+      <arg name="column" type="uint"/>
+      <arg name="tile" type="uint"/>
+      <arg name="tile_width" type="fixed"/>
+      <arg name="tile_height" type="fixed"/>
+      <arg name="window_width" type="int"/>
+      <arg name="window_height" type="int"/>
+    </event>
+
+    <event name="tile_position">
+      <description summary="the tile's position in the workspace view">
+        Logical coordinates relative to the workspace view, excluding
+        animations, as in niri's IPC. Negative for columns scrolled out to the
+        left.
+      </description>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+    </event>
+
+    <event name="tile_position_unset">
+      <description summary="the tile has no position">
+        Sent while the window is interactively moved.
+      </description>
+    </event>
+
+    <event name="done">
+      <description summary="all changes were sent">
+        Apply the events since the previous done together.
+      </description>
+    </event>
+  </interface>
+
+  <interface name="canopa_niri_workspace_v1" version="1">
+    <description summary="niri's view of a workspace"/>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the object"/>
+    </request>
+
+    <event name="id">
+      <description summary="niri's workspace id">
+        Sent once, first. It does not change, even when renaming the
+        workspace makes niri replace its ext-workspace handle.
+      </description>
+      <arg name="id_hi" type="uint"/>
+      <arg name="id_lo" type="uint"/>
+    </event>
+
+    <event name="focused">
+      <description summary="whether this is the focused workspace">
+        The active workspace of the focused output.
+      </description>
+      <arg name="focused" type="uint" summary="1 if focused, 0 if not"/>
+    </event>
+
+    <event name="active_window">
+      <description summary="the workspace's active window">
+        The window that gets focus when the workspace is focused, or id 0.
+      </description>
+      <arg name="id_hi" type="uint"/>
+      <arg name="id_lo" type="uint"/>
+    </event>
+
+    <event name="done">
+      <description summary="all changes were sent">
+        Apply the events since the previous done together.
+      </description>
+    </event>
+  </interface>
+</protocol>
