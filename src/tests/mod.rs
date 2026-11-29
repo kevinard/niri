@@ -8,6 +8,7 @@ mod test_input_backend;
 mod animations;
 mod binds;
 mod floating;
+mod foreign_toplevel;
 mod fullscreen;
 mod ipc_windows;
 mod layer_shell;
