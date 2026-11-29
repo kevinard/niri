@@ -73,6 +73,7 @@ use crate::input::click_grab::ClickGrab;
 use crate::layout::workspace::WorkspaceId;
 use crate::layout::{ActivateWindow, LayoutElement};
 use crate::niri::{DndIcon, NewClient, State};
+use crate::protocols::canopa_niri::{CanopaNiriHandler, CanopaNiriState};
 use crate::protocols::ext_workspace::{self, ExtWorkspaceHandler, ExtWorkspaceManagerState};
 use crate::protocols::foreign_toplevel::{
     self, ForeignToplevelHandler, ForeignToplevelManagerState,
@@ -597,6 +598,12 @@ impl ForeignToplevelHandler for State {
             let window = mapped.window.clone();
             self.niri.layout.set_maximized(&window, false);
         }
+    }
+}
+
+impl CanopaNiriHandler for State {
+    fn canopa_niri_state(&mut self) -> &mut CanopaNiriState {
+        &mut self.niri.canopa_niri_state
     }
 }
 

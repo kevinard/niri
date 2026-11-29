@@ -131,6 +131,7 @@ impl PointerGrab<State> for WorkspaceLabelGrab {
         let id = self.workspace_id.get();
         handle.unset_grab(self, data, event.serial, event.time, true);
         if clicked {
+            data.niri.canopa_niri_state.workspace_label_clicked(id);
             data.ipc_overview_workspace_label_clicked(id);
         }
     }

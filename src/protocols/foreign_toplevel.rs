@@ -92,6 +92,17 @@ impl ForeignToplevelManagerState {
     }
 }
 
+impl ForeignToplevelManagerState {
+    /// Every live wlr handle, with the window it describes.
+    pub fn wlr_handles(&self) -> impl Iterator<Item = (&ZwlrForeignToplevelHandleV1, &WlSurface)> {
+        self.toplevels.iter().flat_map(|(surface, data)| {
+            data.wlr_management_instances
+                .keys()
+                .map(move |handle| (handle, surface))
+        })
+    }
+}
+
 pub fn refresh(state: &mut State) {
     let _span = tracy_client::span!("foreign_toplevel::refresh");
 

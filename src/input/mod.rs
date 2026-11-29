@@ -877,6 +877,7 @@ impl State {
                             state.key_get_utf8(key_code)
                         };
                         if let Some(text) = overview_typed_text(&utf8, modifiers) {
+                            this.niri.canopa_niri_state.overview_typed(&text);
                             this.ipc_overview_typed(text);
                         }
                     }

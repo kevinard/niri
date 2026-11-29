@@ -87,6 +87,15 @@ pub struct ExtWorkspaceGlobalData {
     filter: Box<dyn for<'c> Fn(&'c Client) -> bool + Send + Sync>,
 }
 
+impl ExtWorkspaceManagerState {
+    /// Every live workspace handle, with the workspace it describes.
+    pub fn workspace_handles(&self) -> impl Iterator<Item = (&ExtWorkspaceHandleV1, WorkspaceId)> {
+        self.workspaces
+            .iter()
+            .flat_map(|(id, data)| data.instances.iter().map(move |handle| (handle, *id)))
+    }
+}
+
 pub fn refresh(state: &mut State) {
     let _span = tracy_client::span!("ext_workspace::refresh");
 
