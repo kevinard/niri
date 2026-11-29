@@ -62,9 +62,13 @@ struct ToplevelData {
     states: ArrayVec<u32, 3>,
     output: Option<Output>,
 
+    /// The toplevel this one is a child of, such as a dialog's main window.
+    parent: Option<WlSurface>,
+
     ext_list_instances: HashSet<ExtForeignToplevelHandleV1>,
     wlr_management_instances: HashMap<ZwlrForeignToplevelHandleV1, Vec<WlOutput>>,
-    // FIXME: parent.
+    /// The parent handle last sent to each wlr instance; instances without a parent are absent.
+    wlr_parents: HashMap<ZwlrForeignToplevelHandleV1, ZwlrForeignToplevelHandleV1>,
 }
 
 #[derive(Clone)]
@@ -150,6 +154,7 @@ pub fn refresh(state: &mut State) {
                     role,
                     cur,
                     output,
+                    role.parent.clone(),
                     false,
                 );
             }
@@ -173,9 +178,52 @@ pub fn refresh(state: &mut State) {
                 role,
                 cur,
                 output.as_ref(),
+                role.parent.clone(),
                 true,
             );
         });
+    }
+
+    refresh_parents(protocol_state);
+}
+
+/// Sends `parent` to the wlr handles whose parent changed.
+///
+/// Runs once every toplevel is tracked, since a parent's handles may be created after its
+/// child's. A parent that is not mapped is not tracked, so its children report no parent.
+fn refresh_parents(protocol_state: &mut ForeignToplevelManagerState) {
+    let toplevels = &protocol_state.toplevels;
+    let mut changes = Vec::new();
+    for (surface, data) in toplevels {
+        let parent = data
+            .parent
+            .as_ref()
+            .and_then(|parent| toplevels.get(parent));
+        for instance in data.wlr_management_instances.keys() {
+            if instance.version() < zwlr_foreign_toplevel_handle_v1::EVT_PARENT_SINCE {
+                continue;
+            }
+            let client = instance.client();
+            let parent_instance = parent.and_then(|parent| {
+                parent
+                    .wlr_management_instances
+                    .keys()
+                    .find(|handle| handle.client() == client)
+            });
+            if data.wlr_parents.get(instance) != parent_instance {
+                changes.push((surface.clone(), instance.clone(), parent_instance.cloned()));
+            }
+        }
+    }
+
+    for (surface, instance, parent) in changes {
+        instance.parent(parent.as_ref());
+        instance.done();
+        let data = protocol_state.toplevels.get_mut(&surface).unwrap();
+        match parent {
+            Some(parent) => data.wlr_parents.insert(instance, parent),
+            None => data.wlr_parents.remove(&instance),
+        };
     }
 }
 
@@ -211,6 +259,7 @@ fn refresh_toplevel(
     role: &XdgToplevelSurfaceRoleAttributes,
     current: &ToplevelState,
     output: Option<&Output>,
+    parent: Option<WlSurface>,
     has_focus: bool,
 ) {
     let states = to_state_vec(&current.states, has_focus);
@@ -219,6 +268,7 @@ fn refresh_toplevel(
         Entry::Occupied(entry) => {
             // Existing window, check if anything changed.
             let data = entry.into_mut();
+            data.parent = parent;
 
             let mut new_title = None;
             if data.title != role.title {
@@ -309,8 +359,10 @@ fn refresh_toplevel(
                 app_id: role.app_id.clone(),
                 states,
                 output: output.cloned(),
+                parent,
                 ext_list_instances: HashSet::new(),
                 wlr_management_instances: HashMap::new(),
+                wlr_parents: HashMap::new(),
             };
 
             for manager in &protocol_state.ext_list_instances {
@@ -679,6 +731,7 @@ where
         let state = state.foreign_toplevel_manager_state();
         for data in state.toplevels.values_mut() {
             data.wlr_management_instances.remove(resource);
+            data.wlr_parents.remove(resource);
         }
     }
 }
