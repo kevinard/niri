@@ -124,6 +124,7 @@ pub struct Overview {
     pub backdrop_color: Color,
     pub workspace_shadow: WorkspaceShadow,
     pub workspace_cards: bool,
+    pub workspace_labels: bool,
 }
 
 impl Default for Overview {
@@ -133,6 +134,7 @@ impl Default for Overview {
             backdrop_color: DEFAULT_BACKDROP_COLOR,
             workspace_shadow: WorkspaceShadow::default(),
             workspace_cards: false,
+            workspace_labels: false,
         }
     }
 }
@@ -147,11 +149,19 @@ pub struct OverviewPart {
     pub workspace_shadow: Option<WorkspaceShadowPart>,
     #[knuffel(child)]
     pub workspace_cards: Option<Flag>,
+    #[knuffel(child)]
+    pub workspace_labels: Option<Flag>,
 }
 
 impl MergeWith<OverviewPart> for Overview {
     fn merge_with(&mut self, part: &OverviewPart) {
-        merge!((self, part), zoom, workspace_shadow, workspace_cards);
+        merge!(
+            (self, part),
+            zoom,
+            workspace_shadow,
+            workspace_cards,
+            workspace_labels
+        );
         merge_clone!((self, part), backdrop_color);
     }
 }
