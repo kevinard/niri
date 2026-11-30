@@ -18,8 +18,8 @@ use niri_config::input::XkbFile;
 use niri_config::output::MaxBpc;
 use niri_config::window_rule::VrrRule;
 use niri_config::{
-    Bind, Config, FloatOrInt, Key, Modifiers, OutputName, TrackLayout, WarpMouseToFocusMode,
-    WorkspaceReference, Xkb,
+    Bind, Color, Config, CornerRadius, FloatOrInt, GradientInterpolation, Key, Modifiers, OutputName, TrackLayout,
+    WarpMouseToFocusMode, WorkspaceReference, Xkb,
 };
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::input::{InputTime, Keycode};
@@ -168,6 +168,8 @@ use crate::protocols::mutter_x11_interop::MutterX11InteropManagerState;
 use crate::protocols::output_management::OutputManagementManagerState;
 use crate::protocols::screencopy::{Screencopy, ScreencopyManagerState};
 use crate::render_helpers::blur::BlurOptions;
+use crate::render_helpers::border::BorderRenderElement;
+use crate::render_helpers::clipped_surface::ClippedSurfaceRenderElement;
 use crate::render_helpers::debug::push_opaque_regions;
 use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
 use crate::render_helpers::renderer::NiriRenderer;
@@ -204,6 +206,12 @@ use crate::window::{
 };
 
 const CLEAR_COLOR_LOCKED: [f32; 4] = [0.3, 0.1, 0.1, 1.];
+
+/// How far the backdrop around the workspace cards fades towards the backdrop color.
+const OVERVIEW_BACKDROP_DIM: f64 = 0.55;
+
+/// How far an empty workspace card fades towards the backdrop color.
+const OVERVIEW_EMPTY_DIM: f64 = 0.45;
 
 /// How long to keep ignoring the power key after waking up.
 ///
@@ -578,6 +586,12 @@ pub struct OutputState {
     /// Solid color buffer for the backdrop that we use instead of clearing to avoid damage
     /// tracking issues and make screenshots easier.
     pub backdrop_buffer: SolidColorBuffer,
+    /// Dims the backdrop around the workspace cards in the overview.
+    pub overview_dim_buffer: SolidColorBuffer,
+    /// Veils the empty workspace card in the overview.
+    pub overview_empty_buffer: SolidColorBuffer,
+    /// The same veil with the card's rounded corners, where the border shader is available.
+    pub overview_empty_veil: RefCell<BorderRenderElement>,
     pub xray: Xray,
     pub lock_render_state: LockRenderState,
     pub lock_surface: Option<LockSurface>,
@@ -2102,6 +2116,8 @@ impl State {
             if let Some(state) = self.niri.output_state.get_mut(output) {
                 if state.backdrop_buffer.color() != backdrop_color {
                     state.backdrop_buffer.set_color(backdrop_color);
+                    state.overview_dim_buffer.set_color(backdrop_color);
+                    state.overview_empty_buffer.set_color(backdrop_color);
                     recolored_outputs.push(output.clone());
                 }
             }
@@ -3366,6 +3382,9 @@ impl Niri {
             vblank_throttle: VBlankThrottle::new(self.event_loop.clone(), name.connector.clone()),
             frame_callback_sequence: 0,
             backdrop_buffer: SolidColorBuffer::new(size, backdrop_color),
+            overview_dim_buffer: SolidColorBuffer::new(size, backdrop_color),
+            overview_empty_buffer: SolidColorBuffer::new(size, backdrop_color),
+            overview_empty_veil: RefCell::new(BorderRenderElement::empty()),
             xray: Xray::new(),
             lock_render_state,
             lock_surface: None,
@@ -3491,6 +3510,8 @@ impl Niri {
 
         if let Some(state) = self.output_state.get_mut(output) {
             state.backdrop_buffer.resize(output_size);
+            state.overview_dim_buffer.resize(output_size);
+            state.overview_empty_buffer.resize(output_size);
 
             state.lock_color_buffer.resize(output_size);
             if let Some(lock_surface) = &state.lock_surface {
@@ -5003,6 +5024,9 @@ impl Niri {
         // Get monitor elements.
         let mon = self.layout.monitor_for_output(output).unwrap();
         let zoom = mon.overview_zoom();
+        let cards = mon.workspace_cards_progress();
+        let clip_shader = ClippedSurfaceRenderElement::shader(ctx.renderer).cloned();
+        let rounded_veil = BorderRenderElement::has_shader(ctx.renderer);
         let pointer = self.seat.get_pointer().unwrap();
         let pointer = (mon.has_navigation_controls()
             && self.pointer_visibility.is_visible()
@@ -5130,8 +5154,14 @@ impl Niri {
                 push_popups_from_layer!(Layer::Background, ns, xray_pos, process!(geo));
             }
 
+            // Window names and workspace card outlines sit above the windows.
+            mon.render_window_labels(ctx.renderer, ctx.target, &mut |elem| push(elem.into()));
+            mon.render_workspace_outlines(ctx.renderer, &mut |elem| push(elem.into()));
+
             mon.render_workspaces(ctx.r(), focus_ring, pointer, &mut |elem| push(elem.into()));
 
+            // Only one empty card is veiled: the buffer is one render element.
+            let mut veiled = false;
             for (ws, geo) in mon.workspaces_with_render_geo() {
                 // The render element namespace. This will be set to the workspace index for
                 // elements duplicated across workspaces (i.e. background and bottom layers) in
@@ -5147,10 +5177,97 @@ impl Niri {
                 push_normal_from_layer!(Layer::Background, ns, xray_pos, process!(geo));
 
                 process!(geo)(ws.render_background());
+
+                // Workspace cards show the wallpaper of the backdrop behind their windows,
+                // rounded like the card.
+                if let Some(progress) = cards {
+                    // The card in workspace coordinates: smaller than the view for the
+                    // compact empty workspace.
+                    let shown = mon.workspace_card_area(geo);
+                    let card = Rectangle::new(
+                        (shown.loc - geo.loc).downscale(zoom),
+                        shown.size.downscale(zoom),
+                    );
+                    let radius = CornerRadius::from(mon.workspace_card_radius() as f32);
+                    // An empty workspace recedes behind a veil of the backdrop, rounded like
+                    // the card.
+                    if !ws.has_windows() && !veiled {
+                        veiled = true;
+                        let alpha = (OVERVIEW_EMPTY_DIM * progress) as f32;
+                        if rounded_veil {
+                            let color = Color::from_color32f(state.overview_empty_buffer.color());
+                            let mut veil = state.overview_empty_veil.borrow_mut();
+                            let local = Rectangle::from_size(card.size);
+                            veil.update(
+                                card.size,
+                                local,
+                                GradientInterpolation::default(),
+                                color,
+                                color,
+                                0.,
+                                local,
+                                0.,
+                                radius,
+                                output_scale.x as f32,
+                                alpha,
+                            );
+                            process!(geo)(veil.clone().with_location(card.loc));
+                        } else {
+                            process!(geo)(SolidColorRenderElement::from_buffer(
+                                &state.overview_empty_buffer,
+                                (0., 0.),
+                                alpha,
+                                Kind::Unspecified,
+                            ));
+                        }
+                    }
+                    let clip = |elem: LayerSurfaceRenderElement<R>| match elem {
+                        LayerSurfaceRenderElement::Wayland(elem) => match clip_shader.clone() {
+                            Some(shader)
+                                if ClippedSurfaceRenderElement::will_clip(
+                                    &elem,
+                                    output_scale,
+                                    card,
+                                    radius,
+                                ) =>
+                            {
+                                LayerSurfaceRenderElement::Clipped(
+                                    ClippedSurfaceRenderElement::new(
+                                        elem,
+                                        output_scale,
+                                        card,
+                                        shader,
+                                        radius,
+                                    ),
+                                )
+                            }
+                            _ => LayerSurfaceRenderElement::Wayland(elem),
+                        },
+                        elem => elem,
+                    };
+                    let process = process!(geo);
+                    push_normal_from_layer!(Layer::Background, ns, xray_pos, true, &mut |elem| {
+                        process(clip(elem))
+                    });
+                }
             }
         }
 
+        mon.render_workspace_labels(ctx.renderer, &mut |elem| push(elem.into()));
         mon.render_workspace_shadows(ctx.renderer, &mut |elem| push(elem.into()));
+
+        // The backdrop dims around the workspace cards.
+        if let Some(progress) = cards {
+            push(
+                SolidColorRenderElement::from_buffer(
+                    &state.overview_dim_buffer,
+                    (0., 0.),
+                    (OVERVIEW_BACKDROP_DIM * progress) as f32,
+                    Kind::Unspecified,
+                )
+                .into(),
+            );
+        }
 
         // Then the backdrop.
         push_popups_from_layer!(Layer::Background, true);
@@ -8027,6 +8144,9 @@ niri_render_elements! {
         >>>,
         RelocatedColor = CropRenderElement<RelocateRenderElement<RescaleRenderElement<
             SolidColorRenderElement
+        >>>,
+        RelocatedBorder = CropRenderElement<RelocateRenderElement<RescaleRenderElement<
+            BorderRenderElement
         >>>,
         Pointer = PointerRenderElements<R>,
         Wayland = WaylandSurfaceRenderElement<R>,
