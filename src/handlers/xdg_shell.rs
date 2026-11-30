@@ -1045,9 +1045,15 @@ impl XdgDecorationHandler for State {
         }
     }
 
-    fn decoration_destroyed(&mut self, _toplevel: ToplevelSurface) {
-        // We rely on Smithay's decoration_mode (which it resets on its own), and don't track any
-        // state on our own. Nothing to do here.
+    fn decoration_destroyed(&mut self, toplevel: ToplevelSurface) {
+        // Smithay has reset decoration_mode, so the window now draws its own decorations. Our
+        // titlebar is gone, so give the window back the height it reserved.
+        let surface = toplevel.wl_surface();
+        if let Some((mapped, _)) = self.niri.layout.find_window_and_output_mut(surface) {
+            mapped.set_needs_configure();
+            let window = mapped.window.clone();
+            self.niri.layout.update_window(&window, None);
+        }
     }
 }
 
