@@ -328,6 +328,8 @@ impl State {
 
     fn on_device_removed(&mut self, device: impl Device + 'static) {
         self.retire_pointer_device(&device);
+        #[cfg(feature = "dbus")]
+        crate::dbus::input_capture::remove_device(self, &device);
         if device.has_capability(DeviceCapability::TabletTool) {
             let tablet_seat = self.niri.seat.tablet_seat();
 
@@ -492,6 +494,23 @@ impl State {
             .downcast_ref::<remote_keyboard::RemoteKeyboardDevice>()
             .map_or(source, |device| device.source);
 
+        #[cfg(feature = "dbus")]
+        let source = if virtual_keyboard.is_none()
+            && (&device as &dyn Any)
+                .downcast_ref::<remote_keyboard::RemoteKeyboardDevice>()
+                .is_none()
+        {
+            match crate::dbus::input_capture::physical_source(self, &device) {
+                Some(source) => source,
+                None => {
+                    crate::dbus::input_capture::close_keyboard_admission(self);
+                    source
+                }
+            }
+        } else {
+            source
+        };
+
         let mod_key = self.backend.mod_key(&self.niri.config.borrow());
 
         let serial = SERIAL_COUNTER.next_serial();
@@ -531,6 +550,22 @@ impl State {
             );
             if block != KbMonBlock::Pass {
                 *consumed_by_a11y = true;
+            }
+            if let Some(code) = event.key_code().raw().checked_sub(8) {
+                let local = (&device as &dyn Any)
+                    .downcast_ref::<remote_keyboard::RemoteKeyboardDevice>()
+                    .is_none();
+                if crate::dbus::input_capture::key(
+                    self,
+                    source,
+                    code,
+                    pressed,
+                    time.micros(),
+                    local,
+                    block != KbMonBlock::Pass,
+                ) {
+                    return;
+                }
             }
             // The accessibility modifier first press must not change XKB state, so we return
             // early here.
