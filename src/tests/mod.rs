@@ -9,6 +9,7 @@ mod animations;
 mod binds;
 mod canopa_niri;
 mod floating;
+mod foreign_toplevel;
 mod fullscreen;
 mod ipc_windows;
 mod layer_shell;
