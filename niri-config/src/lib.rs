@@ -2268,6 +2268,7 @@ mod tests {
                     },
                 },
                 workspace_cards: false,
+                workspace_labels: false,
             },
             environment: Environment(
                 [
