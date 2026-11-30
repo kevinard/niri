@@ -163,6 +163,12 @@ impl Winit {
 
                     if let Some(keyboard) = state.niri.seat.get_keyboard() {
                         keyboard.release_source(state, KeyboardSource::MAIN);
+                        // The host keyboard has its own source once capture tracks physical
+                        // keyboards.
+                        #[cfg(feature = "dbus")]
+                        for source in crate::dbus::input_capture::physical_sources(state) {
+                            keyboard.release_source(state, source);
+                        }
                     }
                 }
                 WinitEvent::Focus(true) => (),
