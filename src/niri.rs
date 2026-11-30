@@ -161,6 +161,7 @@ use crate::layout::{
     HitType, Layout, LayoutElement as _, LayoutElementRenderElement, MonitorRenderElement,
 };
 use crate::niri_render_elements;
+use crate::protocols::canopa_niri::{self, CanopaNiriState};
 use crate::protocols::ext_workspace::{self, ExtWorkspaceManagerState};
 use crate::protocols::foreign_toplevel::{self, ForeignToplevelManagerState};
 use crate::protocols::gamma_control::GammaControlManagerState;
@@ -329,6 +330,7 @@ pub struct Niri {
     pub session_lock_state: SessionLockManagerState,
     pub foreign_toplevel_state: ForeignToplevelManagerState,
     pub ext_workspace_state: ExtWorkspaceManagerState,
+    pub canopa_niri_state: CanopaNiriState,
     pub screencopy_state: ScreencopyManagerState,
     pub image_capture_source_state: ImageCaptureSourceState,
     pub output_capture_source_state: OutputCaptureSourceState,
@@ -940,6 +942,7 @@ impl State {
         self.refresh_pointer_contents();
         foreign_toplevel::refresh(self);
         ext_workspace::refresh(self);
+        canopa_niri::refresh(self);
         self.refresh_image_copy_capture();
         self.niri.refresh_image_copy_cursor_sessions();
 
@@ -2769,6 +2772,8 @@ impl Niri {
             ForeignToplevelManagerState::new::<State, _>(&display_handle, client_is_unrestricted);
         let ext_workspace_state =
             ExtWorkspaceManagerState::new::<State, _>(&display_handle, client_is_unrestricted);
+        let canopa_niri_state =
+            CanopaNiriState::new::<State, _>(&display_handle, client_is_unrestricted);
         let mut output_management_state =
             OutputManagementManagerState::new::<State, _>(&display_handle, client_is_unrestricted);
         output_management_state.on_config_changed(config_.outputs.clone());
@@ -3001,6 +3006,7 @@ impl Niri {
             session_lock_state,
             foreign_toplevel_state,
             ext_workspace_state,
+            canopa_niri_state,
             output_management_state,
             screencopy_state,
             image_capture_source_state,

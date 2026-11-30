@@ -1,0 +1,24 @@
+[package]
+name = "canopa-niri-protocol"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+repository.workspace = true
+
+description = "Bindings for canopa-niri-v1, niri's Wayland extension for the Canopa desktop shell."
+keywords = ["wayland"]
+categories = ["api-bindings", "os"]
+
+[dependencies]
+bitflags = "2"
+wayland-backend = "0.3"
+wayland-scanner = "0.31"
+wayland-client = { version = "0.31", optional = true }
+wayland-server = { version = "0.31", optional = true }
+wayland-protocols = { version = "0.32", features = ["staging"] }
+wayland-protocols-wlr = "0.3"
+
+[features]
+client = ["dep:wayland-client", "wayland-protocols/client", "wayland-protocols-wlr/client"]
+server = ["dep:wayland-server", "wayland-protocols/server", "wayland-protocols-wlr/server"]
