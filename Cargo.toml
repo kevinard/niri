@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "canopa-niri-protocol",
     "niri-config",
     "niri-ipc",
     "niri-visual-tests",
@@ -86,6 +87,7 @@ libdisplay-info = "0.3.0"
 log = { version = "0.4", features = ["max_level_trace", "release_max_level_debug"] }
 niri-config = { version = "26.4.0", path = "niri-config" }
 niri-ipc = { version = "26.4.0", path = "niri-ipc", features = ["clap"] }
+canopa-niri-protocol = { version = "26.4.0", path = "canopa-niri-protocol", features = ["server"] }
 ordered-float = "5"
 pango = { version = "0.21.5", features = ["v1_44"] }
 pangocairo = "0.21.5"
@@ -128,6 +130,7 @@ features = [
 [dev-dependencies]
 approx = "0.5.1"
 calloop-wayland-source = "0.4.1"
+canopa-niri-protocol = { path = "canopa-niri-protocol", features = ["client"] }
 insta.workspace = true
 proptest = "1.11.0"
 proptest-derive = { version = "0.8.0", features = ["boxed_union"] }
