@@ -408,6 +408,11 @@ pub struct Niri {
     pub dnd_icon: Option<DndIcon>,
     /// Outputs that the pointer (along with its DnD icon) overlaps.
     pub outputs_overlapping_pointer: Vec<Output>,
+    /// Whether a pointer drag-and-drop grab is in progress.
+    ///
+    /// The grab takes pointer focus away from clients, so the drag source cannot set its cursor;
+    /// we show the grabbing cursor instead.
+    pub pointer_dnd_active: bool,
     /// Contents under pointer.
     ///
     /// Periodically updated: on motion and other events and in the loop callback. If you require
@@ -3016,6 +3021,7 @@ impl Niri {
             cursor_shape_manager_state,
             dnd_icon: None,
             outputs_overlapping_pointer: Vec::new(),
+            pointer_dnd_active: false,
             pointer_contents: PointContents::default(),
             pointer_visibility: PointerVisibility::Visible,
             pointer_inactivity_timer: None,
