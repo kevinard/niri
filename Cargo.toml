@@ -37,13 +37,13 @@ tracy-client = { version = "0.18.5", default-features = false }
 [workspace.dependencies.smithay]
 # version = "0.4.1"
 git = "https://github.com/kevinard/smithay.git"
-rev = "ed028eb3a3e89e0031bde2c20768f564bb0b7a29"
+rev = "50c9a795189b41c3c021c753b68262c5c50a042e"
 default-features = false
 
 [workspace.dependencies.smithay-drm-extras]
 # version = "0.1.0"
 git = "https://github.com/kevinard/smithay.git"
-rev = "ed028eb3a3e89e0031bde2c20768f564bb0b7a29"
+rev = "50c9a795189b41c3c021c753b68262c5c50a042e"
 # path = "../smithay/smithay-drm-extras"
 
 [package]
