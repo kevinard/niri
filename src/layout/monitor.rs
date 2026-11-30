@@ -18,9 +18,10 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use super::insert_hint_element::{InsertHintElement, InsertHintRenderElement};
 use super::layout_menu::{self, LayoutMenuItem, LayoutMenuState, LayoutMenuTexture};
 use super::overview_caption::{
-    caption_background, caption_ink, measure_bar_label, set_caption_font, tint_caption, BarIcon,
-    BarPillState, LabelKind, PreviewLabel, BAR_CARD_PADDING, BAR_CARD_TITLE_HEIGHT,
-    BAR_PILL_HEIGHT, BAR_SHADOW_MARGIN, BAR_TRAY_HEIGHT, SCROLL_BUTTON_HEIGHT, SCROLL_CARD_HEIGHT,
+    caption_background, caption_ink, is_light, measure_bar_label, set_caption_font, tint_caption,
+    BarIcon, BarPillState, LabelKind, PreviewLabel, BAR_CARD_PADDING, BAR_CARD_TITLE_HEIGHT,
+    BAR_PILL_HEIGHT, BAR_SHADOW_MARGIN, BAR_TRAY_HEIGHT, HEIGHT as WORKSPACE_LABEL_HEIGHT,
+    PADDING as WORKSPACE_LABEL_INSET, SCROLL_BUTTON_HEIGHT, SCROLL_CARD_HEIGHT,
 };
 use super::scrolling::{navigation_strip_fits, Column, ColumnWidth, NAVIGATION_STRIP_HEIGHT};
 use super::tile::Tile;
@@ -54,6 +55,11 @@ use crate::utils::{
 const WORKSPACE_GESTURE_MOVEMENT: f64 = 300.;
 
 const MAX_NAVIGATION_TITLES: usize = 8;
+
+/// Corner radius of a workspace card in the overview, on screen.
+/// The height of the compact empty workspace card, as a share of a full card.
+const COMPACT_WORKSPACE_SHARE: f64 = 0.34;
+const WORKSPACE_CARD_RADIUS: f64 = 16.;
 /// How long a window bar shown on demand stays after the last keyboard move between windows.
 const NAVIGATION_BAR_LINGER: Duration = Duration::from_millis(1200);
 /// How close to the edge of the scrolling area the pointer brings out a scroll arrow, which
@@ -145,6 +151,12 @@ pub struct Monitor<W: LayoutElement> {
     layout_menu_texture: LayoutMenuTexture,
     layer_action_label: PreviewLabel,
     scratchpad_label: PreviewLabel,
+    /// Names above the zoomed-out workspaces with `overview { workspace-cards; }`.
+    workspace_labels: RefCell<Vec<PreviewLabel>>,
+    /// Outlines around the zoomed-out workspaces with `overview { workspace-cards; }`.
+    workspace_outlines: RefCell<Vec<BorderRenderElement>>,
+    /// Window names on the zoomed-out workspaces with `overview { workspace-cards; }`.
+    window_labels: RefCell<Vec<PreviewLabel>>,
     /// How many windows the scratchpad holds, on every output.
     scratchpad_count: Cell<usize>,
     scroll_cue_labels: [PreviewLabel; 2],
@@ -377,6 +389,7 @@ niri_render_elements! {
         Caption = PrimaryGpuTextureRenderElement,
         ClippedCaption = CropRenderElement<PrimaryGpuTextureRenderElement>,
         WindowPreview = CropRenderElement<LayoutElementRenderElement<R>>,
+        Outline = BorderRenderElement,
     }
 }
 
@@ -640,6 +653,9 @@ impl<W: LayoutElement> Monitor<W> {
             layout_menu_texture: LayoutMenuTexture::default(),
             layer_action_label: PreviewLabel::default(),
             scratchpad_label: PreviewLabel::default(),
+            workspace_labels: RefCell::new(Vec::new()),
+            workspace_outlines: RefCell::new(Vec::new()),
+            window_labels: RefCell::new(Vec::new()),
             scratchpad_count: Cell::new(0),
             scroll_cue_labels: Default::default(),
             folded_tab_labels: Default::default(),
@@ -1442,7 +1458,9 @@ impl<W: LayoutElement> Monitor<W> {
             ws.update_render_elements(is_active, RenderLayer::MovingBetweenWorkspaces);
         }
 
+        let card_radius = self.workspace_card_radius();
         for (ws, geo) in self.workspaces_with_render_geo_mut(true) {
+            ws.set_card_radius(card_radius);
             ws.update_render_elements(is_active, RenderLayer::Normal);
 
             if Some(ws.id()) == insert_hint_ws_id {
@@ -1720,7 +1738,52 @@ impl<W: LayoutElement> Monitor<W> {
 
     pub fn overview_zoom(&self) -> f64 {
         let progress = self.overview_progress.as_ref().map(|p| p.value());
-        compute_overview_zoom(&self.options, progress)
+        self.overview_zoom_at(progress)
+    }
+
+    /// The overview zoom at `progress`. Workspace cards grow to fill the height the stack has
+    /// (and at most the working area's width), never below the configured zoom.
+    fn overview_zoom_at(&self, progress: Option<f64>) -> f64 {
+        let Some(progress) = progress.filter(|_| self.options.overview.workspace_cards) else {
+            return compute_overview_zoom(&self.options, progress);
+        };
+        let configured = self.options.overview.zoom.clamp(0.0001, 0.75);
+        let view = self.view_size;
+        let count = self.workspaces.len().max(1) as f64;
+        let compact = if self.compact_last_workspace() { 1. } else { 0. };
+        // In units of the view height at zoom 1: full cards, the compact one, and the gaps.
+        let units = (count - compact) + compact * COMPACT_WORKSPACE_SHARE + 0.1 * (count - 1.);
+        let available = view.h - (WORKSPACE_LABEL_HEIGHT + 16.) - 16.;
+        let by_height = available / (view.h * units).max(1.);
+        let by_width = (self.working_area.size.w - 48.) / self.working_area.size.w.max(1.);
+        let target = by_height.min(by_width).min(0.72).max(configured);
+        (1. - progress * (1. - target)).max(0.0001)
+    }
+
+    /// The card a zoomed-out workspace at `geo` presents on screen: its working area, so the
+    /// space under side panels (such as a bar along an edge) is left out and the windows sit
+    /// centred in their card. The whole workspace outside the overview's cards.
+    pub fn workspace_card_area(&self, geo: Rectangle<f64, Logical>) -> Rectangle<f64, Logical> {
+        if self.workspace_cards_progress().is_none() {
+            return geo;
+        }
+        let zoom = self.overview_zoom();
+        let area = self.working_area;
+        let loc = geo.loc + area.loc.upscale(zoom);
+        let size = Size::from((
+            (area.size.w * zoom).min(geo.size.w - area.loc.x * zoom),
+            (area.size.h * zoom).min(geo.size.h - area.loc.y * zoom),
+        ));
+        Rectangle::new(loc, size)
+    }
+
+    /// Whether the empty workspace at the end of the overview shows as a short card, leaving
+    /// the room to the workspaces with windows.
+    pub fn compact_last_workspace(&self) -> bool {
+        self.options.overview.workspace_cards
+            && self.workspaces.len() > 1
+            && self.active_workspace_idx + 1 != self.workspaces.len()
+            && self.workspaces.last().is_some_and(|ws| !ws.has_windows())
     }
 
     pub(super) fn set_overview_progress(&mut self, progress: Option<&super::OverviewProgress>) {
@@ -1799,7 +1862,7 @@ impl<W: LayoutElement> Monitor<W> {
                 // - first_y = to * from_height - switch_anim.value() * from_height - to * current_height
                 // - first_y = -switch_anim.value() * from_height + to * (from_height - current_height)
                 let from = progress_anim.from();
-                let from_zoom = compute_overview_zoom(&self.options, Some(from));
+                let from_zoom = self.overview_zoom_at(Some(from));
                 let from_ws_height_with_gap = self.workspace_size_with_gap(from_zoom).h;
 
                 let zoom = self.overview_zoom();
@@ -1827,13 +1890,54 @@ impl<W: LayoutElement> Monitor<W> {
         let gap = self.workspace_gap(zoom);
         let ws_height_with_gap = ws_size.h + gap;
 
-        let static_offset = (self.view_size.to_point() - ws_size.to_point()).downscale(2.);
+        let mut static_offset = (self.view_size.to_point() - ws_size.to_point()).downscale(2.);
+        // Workspace cards shrink towards the middle of the working area, so they
+        // centre beside panels such as a side bar rather than under them.
+        if self.options.overview.workspace_cards {
+            let area = self.working_area;
+            let pivot_x = area.loc.x + area.size.w / 2.;
+            static_offset.x = pivot_x * (1. - ws_size.w / self.view_size.w.max(1.));
+        }
         let static_offset = static_offset
             .to_physical_precise_round(scale)
             .to_logical(scale);
 
-        let first_ws_y = -self.workspace_render_idx() * ws_height_with_gap;
+        let mut first_ws_y = -self.workspace_render_idx() * ws_height_with_gap;
+        // Workspace cards keep the whole stack in view: centred when every workspace
+        // fits below its label, otherwise scrolled to the active one without leaving
+        // empty space past the first or last workspace.
+        if let Some(progress) = self.workspace_cards_progress() {
+            let count = self.workspaces.len().max(1) as f64;
+            let mut total = count * ws_size.h + (count - 1.) * gap;
+            if self.compact_last_workspace() {
+                total -= ws_size.h * (1. - COMPACT_WORKSPACE_SHARE) * progress;
+            }
+            let top = WORKSPACE_LABEL_HEIGHT + 16.;
+            let bottom = 16.;
+            let available = self.view_size.h - top - bottom;
+            let centred = first_ws_y + static_offset.y;
+            let target = if total <= available {
+                top + (available - total) / 2.
+            } else {
+                centred.clamp(self.view_size.h - bottom - total, top)
+            };
+            first_ws_y += (target - centred) * progress;
+        }
         let first_ws_y = round_logical_in_physical(scale, first_ws_y);
+
+        // The empty workspace at the end can be a small card in the workspaces'
+        // proportions, shrinking in with the overview.
+        let last = self.workspaces.len().saturating_sub(1);
+        let compact_size = match self.workspace_cards_progress() {
+            Some(progress) if self.compact_last_workspace() => {
+                let share = 1. - progress * (1. - COMPACT_WORKSPACE_SHARE);
+                Size::from((
+                    round_logical_in_physical(scale, ws_size.w * share),
+                    round_logical_in_physical(scale, ws_size.h * share),
+                ))
+            }
+            _ => ws_size,
+        };
 
         // Return position for one-past-last workspace too.
         (0..=self.workspaces.len()).map(move |idx| {
@@ -1846,7 +1950,8 @@ impl<W: LayoutElement> Monitor<W> {
             // monitor edge with y = 0. So, post-round the location too.
             let loc = loc.to_physical_precise_round(scale).to_logical(scale);
 
-            Rectangle::new(loc, ws_size)
+            let size = if idx == last { compact_size } else { ws_size };
+            Rectangle::new(loc, size)
         })
     }
 
@@ -4141,6 +4246,11 @@ impl<W: LayoutElement> Monitor<W> {
         let scale = self.scale.fractional_scale();
         let zoom = self.overview_zoom();
 
+        // Cards are framed to their working area and outlined; a workspace's shadow would
+        // reach past them.
+        if self.workspace_cards_progress().is_some() {
+            return;
+        }
         for (ws, geo) in self.workspaces_with_render_geo() {
             ws.render_shadow(renderer, &mut |elem| {
                 let elem = elem.with_alpha(alpha);
@@ -4153,6 +4263,266 @@ impl<W: LayoutElement> Monitor<W> {
                 );
                 push(elem);
             });
+        }
+    }
+
+    /// How far the overview presents workspaces as cards, from 0 (closed) to 1 (open).
+    ///
+    /// `None` outside the overview, or when `overview { workspace-cards; }` is off.
+    pub fn workspace_cards_progress(&self) -> Option<f64> {
+        if !self.options.overview.workspace_cards {
+            return None;
+        }
+        self.overview_progress
+            .as_ref()
+            .map(|p| p.clamped_value().clamp(0., 1.))
+    }
+
+    /// Corner radius of the workspace cards, in workspace coordinates (before the overview
+    /// zoom). It grows with the overview, so the desktop opens and closes square.
+    pub fn workspace_card_radius(&self) -> f64 {
+        self.workspace_cards_progress()
+            .map_or(0., |p| WORKSPACE_CARD_RADIUS * p / self.overview_zoom())
+    }
+
+    /// Labels above the zoomed-out workspaces: a workspace's name, or "Workspace" and its
+    /// number, marked "Empty" for the empty one at the end.
+    pub fn render_workspace_labels<R: NiriRenderer>(
+        &self,
+        renderer: &mut R,
+        push: &mut dyn FnMut(MonitorRenderElement<R>),
+    ) {
+        let Some(progress) = self.workspace_cards_progress() else {
+            return;
+        };
+        // Labels appear once the workspaces have shrunk enough to leave room above them.
+        let alpha = ((progress - 0.4) / 0.6).clamp(0., 1.) as f32;
+        if alpha <= 0. {
+            return;
+        }
+
+        let _span = tracy_client::span!("Monitor::render_workspace_labels");
+
+        let scale = self.scale.fractional_scale();
+        let backdrop = self.options.overview.backdrop_color;
+        let ink = if is_light(backdrop) {
+            Color::new_unpremul(0.06, 0.13, 0.11, 1.)
+        } else {
+            Color::new_unpremul(0.95, 0.98, 0.96, 1.)
+        };
+        let gap = self.workspace_gap(self.overview_zoom());
+        // Too little room between workspaces for a line of text.
+        if gap < WORKSPACE_LABEL_HEIGHT + 4. {
+            return;
+        }
+
+        let last = self.workspaces.len().saturating_sub(1);
+        let mut labels = self.workspace_labels.borrow_mut();
+        labels.resize_with(self.workspaces.len(), PreviewLabel::default);
+        for ((idx, ws), geo) in self.workspaces_with_render_geo_idx() {
+            let geo = self.workspace_card_area(geo);
+            // Numbered like the workspaces in a bar; the empty one at the end says so.
+            let text = match ws.name() {
+                Some(name) => name.clone(),
+                None if idx == last && !ws.has_windows() => {
+                    format!("Workspace {} · Empty", idx + 1)
+                }
+                None => format!("Workspace {}", idx + 1),
+            };
+            // The current workspace's name is bright, in the focus ring's colour
+            // when it is on; the others recede.
+            let current = idx == self.active_workspace_idx;
+            let emphasis = if current { 1. } else { 0.68 };
+            let ink = match self.focus_accent() {
+                Some(accent) if current => accent,
+                _ => ink,
+            };
+            // The caption pads its text; align the text, not the texture, with the card.
+            let loc = Point::from((
+                geo.loc.x - WORKSPACE_LABEL_INSET,
+                geo.loc.y - WORKSPACE_LABEL_HEIGHT - (gap - WORKSPACE_LABEL_HEIGHT).min(12.) / 2.,
+            ));
+            let width = geo.size.w.min(420.) + WORKSPACE_LABEL_INSET;
+            if let Some(label) = labels[idx].render_with_ink(
+                renderer.as_gles_renderer(),
+                text,
+                String::new(),
+                backdrop,
+                ink,
+                LabelKind::GroupTitle,
+                width,
+                scale,
+                loc,
+                alpha * emphasis,
+            ) {
+                push(RelocateRenderElement::from_element(
+                    RescaleRenderElement::from_element(
+                        MonitorInnerRenderElement::Caption(label),
+                        Point::default(),
+                        1.,
+                    ),
+                    Point::default(),
+                    Relocate::Relative,
+                ));
+            }
+        }
+    }
+
+    /// Window names on the zoomed-out workspaces: a pill with each visible window's title at
+    /// the bottom of its preview, readable where the scaled title bar is not.
+    pub fn render_window_labels<R: NiriRenderer>(
+        &self,
+        renderer: &mut R,
+        target: RenderTarget,
+        push: &mut dyn FnMut(MonitorRenderElement<R>),
+    ) {
+        let Some(progress) = self.workspace_cards_progress() else {
+            return;
+        };
+        // Names appear once the windows have shrunk to previews.
+        let alpha = ((progress - 0.5) / 0.5).clamp(0., 1.) as f32;
+        if alpha <= 0. {
+            return;
+        }
+        let scale = self.scale.fractional_scale();
+        let zoom = self.overview_zoom();
+        let backdrop = self.options.overview.backdrop_color;
+        let (surface, ink) = if is_light(backdrop) {
+            (
+                Color::new_unpremul(0.97, 0.99, 0.98, 0.94),
+                Color::new_unpremul(0.06, 0.13, 0.11, 1.),
+            )
+        } else {
+            (
+                Color::new_unpremul(0.07, 0.11, 0.10, 0.88),
+                Color::new_unpremul(0.95, 0.98, 0.96, 1.),
+            )
+        };
+        let inset = 8.;
+        let mut labels = self.window_labels.borrow_mut();
+        let mut index = 0;
+        for (ws, geo) in self.workspaces_with_render_geo() {
+            for (tile, pos, visible) in ws.tiles_with_render_positions() {
+                if !visible {
+                    continue;
+                }
+                let size = tile.tile_size();
+                let width = size.w * zoom - 2. * inset;
+                // Too narrow a preview for a readable name.
+                if width < 64. || size.h * zoom < BAR_PILL_HEIGHT + 2. * inset {
+                    continue;
+                }
+                let loc = Point::from((
+                    geo.loc.x + pos.x * zoom + inset,
+                    geo.loc.y + (pos.y + size.h) * zoom - BAR_PILL_HEIGHT - inset,
+                ));
+                if labels.len() <= index {
+                    labels.push(PreviewLabel::default());
+                }
+                let title = navigation_title(tile.window(), target, "Window");
+                if let Some(label) = labels[index].render_with_ink(
+                    renderer.as_gles_renderer(),
+                    title,
+                    String::new(),
+                    surface,
+                    ink,
+                    LabelKind::Tooltip { right_align: false },
+                    width.min(280.),
+                    scale,
+                    loc,
+                    alpha,
+                ) {
+                    push(RelocateRenderElement::from_element(
+                        RescaleRenderElement::from_element(
+                            MonitorInnerRenderElement::Caption(label),
+                            Point::default(),
+                            1.,
+                        ),
+                        Point::default(),
+                        Relocate::Relative,
+                    ));
+                }
+                index += 1;
+            }
+        }
+        labels.truncate(index.max(1));
+    }
+
+    /// The colour that marks focus: the focus ring's, else the active border's, opaque.
+    fn focus_accent(&self) -> Option<Color> {
+        let layout = &self.options.layout;
+        let color = if !layout.focus_ring.off {
+            layout.focus_ring.active_color
+        } else if !layout.border.off {
+            layout.border.active_color
+        } else {
+            return None;
+        };
+        Some(Color::new_unpremul(color.r, color.g, color.b, 1.))
+    }
+
+    /// Outlines on the zoomed-out workspaces: a hairline that gives every card its edge
+    /// against the backdrop, and the current one ringed in the colour that marks focus
+    /// (white when neither the focus ring nor the border is on).
+    pub fn render_workspace_outlines<R: NiriRenderer>(
+        &self,
+        renderer: &mut R,
+        push: &mut dyn FnMut(MonitorRenderElement<R>),
+    ) {
+        let Some(progress) = self.workspace_cards_progress() else {
+            return;
+        };
+        if !BorderRenderElement::has_shader(renderer) {
+            return;
+        }
+        let alpha = progress as f32;
+        let scale = self.scale.fractional_scale() as f32;
+        let radius = CornerRadius::from((WORKSPACE_CARD_RADIUS * progress) as f32);
+        let backdrop = self.options.overview.backdrop_color;
+        let hairline = if is_light(backdrop) {
+            Color::new_unpremul(0., 0., 0., 0.16)
+        } else {
+            Color::new_unpremul(1., 1., 1., 0.14)
+        };
+        let accent = self
+            .focus_accent()
+            .unwrap_or(Color::new_unpremul(1., 1., 1., 0.7));
+
+        let mut outlines = self.workspace_outlines.borrow_mut();
+        outlines.resize_with(self.workspaces.len(), BorderRenderElement::empty);
+        for ((idx, _ws), geo) in self.workspaces_with_render_geo_idx() {
+            let current = idx == self.active_workspace_idx;
+            let (color, width) = if current { (accent, 2.) } else { (hairline, 1.) };
+            // The ring sits just outside the card, so it never covers its content.
+            let card = self.workspace_card_area(geo);
+            let area = Rectangle::new(
+                card.loc - Point::from((width, width)),
+                card.size + Size::from((width * 2., width * 2.)),
+            );
+            let outline = &mut outlines[idx];
+            let local = Rectangle::from_size(area.size);
+            outline.update(
+                area.size,
+                local,
+                Default::default(),
+                color,
+                color,
+                0.,
+                local,
+                width as f32,
+                radius.expanded_by(width as f32),
+                scale,
+                alpha,
+            );
+            push(RelocateRenderElement::from_element(
+                RescaleRenderElement::from_element(
+                    MonitorInnerRenderElement::Outline(outline.clone().with_location(area.loc)),
+                    Point::default(),
+                    1.,
+                ),
+                Point::default(),
+                Relocate::Relative,
+            ));
         }
     }
 
