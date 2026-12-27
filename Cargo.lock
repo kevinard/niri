@@ -3386,7 +3386,7 @@ checksum = "e8e2fb0f499abb4d162f2bedad68f5ef91a1682b5a03596ddb67efd37768d100"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/kevinard/smithay.git?rev=50c9a795189b41c3c021c753b68262c5c50a042e#50c9a795189b41c3c021c753b68262c5c50a042e"
+source = "git+https://github.com/kevinard/smithay.git?rev=61ee35c67655ac4d7f3d9baf57acf29a23a9f97a#61ee35c67655ac4d7f3d9baf57acf29a23a9f97a"
 dependencies = [
  "aliasable",
  "appendlist",
@@ -3463,7 +3463,7 @@ dependencies = [
 [[package]]
 name = "smithay-drm-extras"
 version = "0.1.0"
-source = "git+https://github.com/kevinard/smithay.git?rev=50c9a795189b41c3c021c753b68262c5c50a042e#50c9a795189b41c3c021c753b68262c5c50a042e"
+source = "git+https://github.com/kevinard/smithay.git?rev=61ee35c67655ac4d7f3d9baf57acf29a23a9f97a#61ee35c67655ac4d7f3d9baf57acf29a23a9f97a"
 dependencies = [
  "drm",
  "libdisplay-info",
