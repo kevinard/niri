@@ -4900,6 +4900,55 @@ fn parent_id_causes_loop(layout: &Layout<TestWindow>, id: usize, mut parent_id: 
     }
 }
 
+#[test]
+fn ipc_layout_reports_column_display() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::AddWindow {
+            params: TestWindowParams::new(2),
+        },
+        Op::ConsumeOrExpelWindowLeft { id: None },
+        Op::AddWindow {
+            params: TestWindowParams::new(3),
+        },
+    ]);
+    let displays = |layout: &Layout<TestWindow>| {
+        let mut displays: Vec<_> = layout
+            .workspaces()
+            .flat_map(|(_, _, ws)| ws.tiles_with_ipc_layouts())
+            .map(|(tile, layout)| (*tile.window().id(), layout))
+            .collect();
+        displays.sort_by_key(|(id, _)| *id);
+        displays
+            .into_iter()
+            .map(|(_, layout)| (layout.column_display, layout.is_hidden_tab))
+            .collect::<Vec<_>>()
+    };
+    let normal = (Some(ColumnDisplay::Normal), false);
+    let shown = (Some(ColumnDisplay::Tabbed), false);
+    let hidden = (Some(ColumnDisplay::Tabbed), true);
+    let floating = (None, false);
+    assert_eq!(displays(&layout), [normal, normal, normal]);
+
+    // Both windows of the tabbed column say so, one behind the other, and floating windows have
+    // no column.
+    check_ops_on_layout(
+        &mut layout,
+        [
+            Op::ToggleWindowFloating { id: None },
+            Op::FocusTiling,
+            Op::ToggleColumnTabbedDisplay,
+        ],
+    );
+    assert_eq!(displays(&layout), [hidden, shown, floating]);
+
+    check_ops_on_layout(&mut layout, [Op::FocusWindowUp]);
+    assert_eq!(displays(&layout), [shown, hidden, floating]);
+}
+
 fn arbitrary_spacing() -> impl Strategy<Value = f64> {
     // Give equal weight to:
     // - 0: the element is disabled

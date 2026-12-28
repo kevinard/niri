@@ -994,6 +994,8 @@ impl<W: LayoutElement> Tile<W> {
             window_offset_in_tile: self.window_loc().into(),
             pinned: None,
             in_scratchpad: self.scratchpad,
+            column_display: None,
+            is_hidden_tab: false,
         }
     }
 

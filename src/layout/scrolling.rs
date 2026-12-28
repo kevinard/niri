@@ -3352,6 +3352,9 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                             pos_in_scrolling_layout: Some((col_idx + 1, tile_idx + 1)),
                             tile_pos_in_workspace_view: Some(pos.into()),
                             pinned: col.pinned,
+                            column_display: Some(col.display_mode),
+                            is_hidden_tab: col.display_mode == ColumnDisplay::Tabbed
+                                && tile_idx != col.active_tile_idx,
                             ..tile.ipc_layout_template()
                         };
 
