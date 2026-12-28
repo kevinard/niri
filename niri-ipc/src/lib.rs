@@ -1315,6 +1315,15 @@ pub struct Placement {
     #[serde(default)]
     #[cfg_attr(feature = "clap", arg(long, action = clap::ArgAction::Set))]
     pub floating: Option<bool>,
+
+    /// Edge of the workspace view to pin the window's new column to.
+    ///
+    /// The pin decides where the column goes, so `column_index` is not needed with it. As with
+    /// [`Action::PinColumn`], a column already pinned to that edge is unpinned. Ignored for
+    /// floating windows.
+    #[serde(default)]
+    #[cfg_attr(feature = "clap", arg(long))]
+    pub pinned: Option<PinSide>,
 }
 
 impl Placement {
@@ -2692,12 +2701,13 @@ mod tests {
                 width: Some(SizeChange::SetProportion(50.)),
                 display: Some(ColumnDisplay::Tabbed),
                 floating: Some(false),
+                pinned: Some(PinSide::Left),
             },
         };
         let json = serde_json::to_string(&Request::Action(action.clone())).unwrap();
         assert_eq!(
             json,
-            r#"{"Action":{"SpawnPlaced":{"command":["foot","-e","htop"],"placement":{"workspace":{"Name":"dev"},"column_index":2,"width":{"SetProportion":50.0},"display":"Tabbed","floating":false}}}}"#
+            r#"{"Action":{"SpawnPlaced":{"command":["foot","-e","htop"],"placement":{"workspace":{"Name":"dev"},"column_index":2,"width":{"SetProportion":50.0},"display":"Tabbed","floating":false,"pinned":"Left"}}}}"#
         );
 
         let Request::Action(Action::SpawnPlaced { command, placement }) =
@@ -2746,6 +2756,7 @@ mod tests {
             width: Some(SizeChange::SetFixed(800)),
             display: Some(ColumnDisplay::Normal),
             floating: Some(true),
+            pinned: Some(PinSide::Right),
         };
         assert!(valid.validate().is_ok());
 

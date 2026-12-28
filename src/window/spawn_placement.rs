@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use niri_config::PresetSize;
-use niri_ipc::{ColumnDisplay, SizeChange};
+use niri_ipc::{ColumnDisplay, PinSide, SizeChange};
 use smithay::wayland::xdg_activation::XdgActivationToken;
 
 use super::ResolvedWindowRules;
@@ -41,6 +41,8 @@ pub struct SpawnPlacement {
     pub display: Option<ColumnDisplay>,
     /// Whether to open floating.
     pub floating: Option<bool>,
+    /// Edge to pin the new column to.
+    pub pinned: Option<PinSide>,
 }
 
 impl SpawnPlacement {
@@ -59,6 +61,7 @@ impl SpawnPlacement {
             width,
             display: placement.display,
             floating: placement.floating,
+            pinned: placement.pinned,
         }
     }
 
@@ -74,6 +77,9 @@ impl SpawnPlacement {
         }
         if let Some(floating) = self.floating {
             rules.open_floating = Some(floating);
+        }
+        if let Some(side) = self.pinned {
+            rules.open_pinned = Some(side);
         }
     }
 }
@@ -178,6 +184,7 @@ mod tests {
                 width: Some(SizeChange::SetProportion(25.)),
                 display: Some(ColumnDisplay::Tabbed),
                 floating: Some(false),
+                pinned: Some(PinSide::Right),
             },
             None,
         );
@@ -185,6 +192,7 @@ mod tests {
         assert_eq!(placement.width, Some(PresetSize::Proportion(0.25)));
         assert_eq!(placement.display, Some(ColumnDisplay::Tabbed));
         assert_eq!(placement.floating, Some(false));
+        assert_eq!(placement.pinned, Some(PinSide::Right));
 
         let placement = SpawnPlacement::new(
             niri_ipc::Placement {
@@ -204,6 +212,7 @@ mod tests {
             open_maximized: Some(true),
             default_column_display: Some(ColumnDisplay::Tabbed),
             open_floating: Some(true),
+            open_pinned: Some(PinSide::Left),
             ..Default::default()
         };
 
@@ -217,12 +226,14 @@ mod tests {
             width: Some(PresetSize::Fixed(640)),
             display: Some(ColumnDisplay::Normal),
             floating: Some(false),
+            pinned: Some(PinSide::Right),
         }
         .apply_to_rules(&mut rules);
         assert_eq!(rules.default_width, Some(Some(PresetSize::Fixed(640))));
         assert_eq!(rules.open_maximized, Some(false));
         assert_eq!(rules.default_column_display, Some(ColumnDisplay::Normal));
         assert_eq!(rules.open_floating, Some(false));
+        assert_eq!(rules.open_pinned, Some(PinSide::Right));
     }
 
     #[test]
