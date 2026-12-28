@@ -68,6 +68,7 @@
       <entry name="floating" value="1" summary="in the floating layout"/>
       <entry name="urgent" value="2" summary="requested attention"/>
       <entry name="scratchpad" value="4" summary="in the scratchpad, shown or hidden"/>
+      <entry name="tabbed" value="8" summary="in a column that shows its windows as tabs"/>
     </enum>
 
     <enum name="pin_side">
@@ -97,6 +98,9 @@
     </event>
 
     <event name="state">
+      <description summary="the window's state flags">
+        Clients ignore flags they do not know.
+      </description>
       <arg name="state" type="uint" enum="state"/>
     </event>
 

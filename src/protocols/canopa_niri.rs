@@ -11,7 +11,7 @@ use canopa_niri_protocol::server::canopa_niri_toplevel_v1::{self, CanopaNiriTopl
 use canopa_niri_protocol::server::canopa_niri_v1::{self, CanopaNiriV1};
 use canopa_niri_protocol::server::canopa_niri_workspace_v1::{self, CanopaNiriWorkspaceV1};
 use canopa_niri_protocol::split_id;
-use niri_ipc::{PinSide, WindowLayout};
+use niri_ipc::{ColumnDisplay, PinSide, WindowLayout};
 use smithay::reexports::wayland_protocols::ext::workspace::v1::server::ext_workspace_handle_v1::ExtWorkspaceHandleV1;
 use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::zwlr_foreign_toplevel_handle_v1::ZwlrForeignToplevelHandleV1;
 use smithay::reexports::wayland_server::backend::ClientId;
@@ -181,7 +181,13 @@ fn send_window(object: &CanopaNiriToplevelV1, sent: Option<&WindowInfo>, info: &
         object.workspace(hi, lo);
     }
     if differs(sent, info, |info| {
-        (info.floating, info.urgent, info.layout.in_scratchpad)
+        let layout = &info.layout;
+        (
+            info.floating,
+            info.urgent,
+            layout.in_scratchpad,
+            layout.column_display,
+        )
     }) {
         let mut state = canopa_niri_toplevel_v1::State::empty();
         state.set(canopa_niri_toplevel_v1::State::Floating, info.floating);
@@ -189,6 +195,10 @@ fn send_window(object: &CanopaNiriToplevelV1, sent: Option<&WindowInfo>, info: &
         state.set(
             canopa_niri_toplevel_v1::State::Scratchpad,
             info.layout.in_scratchpad,
+        );
+        state.set(
+            canopa_niri_toplevel_v1::State::Tabbed,
+            info.layout.column_display == Some(ColumnDisplay::Tabbed),
         );
         object.state(state);
     }
