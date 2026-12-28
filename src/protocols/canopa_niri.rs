@@ -187,6 +187,7 @@ fn send_window(object: &CanopaNiriToplevelV1, sent: Option<&WindowInfo>, info: &
             info.urgent,
             layout.in_scratchpad,
             layout.column_display,
+            layout.is_hidden_tab,
         )
     }) {
         let mut state = canopa_niri_toplevel_v1::State::empty();
@@ -199,6 +200,10 @@ fn send_window(object: &CanopaNiriToplevelV1, sent: Option<&WindowInfo>, info: &
         state.set(
             canopa_niri_toplevel_v1::State::Tabbed,
             info.layout.column_display == Some(ColumnDisplay::Tabbed),
+        );
+        state.set(
+            canopa_niri_toplevel_v1::State::HiddenTab,
+            info.layout.is_hidden_tab,
         );
         object.state(state);
     }

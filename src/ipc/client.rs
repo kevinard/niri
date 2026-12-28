@@ -757,6 +757,7 @@ fn print_window(window: &Window) {
         pinned,
         in_scratchpad,
         column_display,
+        is_hidden_tab,
     } = window.layout;
 
     println!("  Layout:");
@@ -785,7 +786,8 @@ fn print_window(window: &Window) {
             ColumnDisplay::Normal => "normal",
             ColumnDisplay::Tabbed => "tabbed",
         };
-        println!("    Column display: {display}");
+        let hidden = if is_hidden_tab { " (hidden tab)" } else { "" };
+        println!("    Column display: {display}{hidden}");
     }
 
     if let Some(pos) = tile_pos_in_workspace_view {

@@ -44,6 +44,7 @@ struct WindowState {
     workspace: u64,
     floating: bool,
     tabbed: bool,
+    hidden_tab: bool,
     column: u32,
     tile: u32,
     positioned: bool,
@@ -172,6 +173,7 @@ impl Dispatch<CanopaNiriToplevelV1, Arc<Mutex<Window>>> for State {
                 let state = state.into_result().unwrap();
                 pending.floating = state.contains(canopa_niri_toplevel_v1::State::Floating);
                 pending.tabbed = state.contains(canopa_niri_toplevel_v1::State::Tabbed);
+                pending.hidden_tab = state.contains(canopa_niri_toplevel_v1::State::HiddenTab);
             }
             canopa_niri_toplevel_v1::Event::Layout { column, tile, .. } => {
                 pending.column = column;
@@ -323,6 +325,7 @@ fn toplevels_report_niri_ids_workspaces_and_columns() {
         workspace,
         floating: false,
         tabbed: false,
+        hidden_tab: false,
         column,
         tile: 1,
         positioned: true,
