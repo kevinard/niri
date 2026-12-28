@@ -7,8 +7,9 @@ use anyhow::{anyhow, bail, Context};
 use niri_config::OutputName;
 use niri_ipc::socket::Socket;
 use niri_ipc::{
-    Action, Cast, CastKind, CastTarget, Event, KeyboardLayouts, LogicalOutput, Mode, Output,
-    OutputConfigChanged, Overview, PinSide, Request, Response, Transform, Window, WindowLayout,
+    Action, Cast, CastKind, CastTarget, ColumnDisplay, Event, KeyboardLayouts, LogicalOutput, Mode,
+    Output, OutputConfigChanged, Overview, PinSide, Request, Response, Transform, Window,
+    WindowLayout,
 };
 use serde_json::json;
 
@@ -755,6 +756,7 @@ fn print_window(window: &Window) {
         window_offset_in_tile,
         pinned,
         in_scratchpad,
+        column_display,
     } = window.layout;
 
     println!("  Layout:");
@@ -776,6 +778,14 @@ fn print_window(window: &Window) {
 
     if in_scratchpad {
         println!("    In the scratchpad");
+    }
+
+    if let Some(display) = column_display {
+        let display = match display {
+            ColumnDisplay::Normal => "normal",
+            ColumnDisplay::Tabbed => "tabbed",
+        };
+        println!("    Column display: {display}");
     }
 
     if let Some(pos) = tile_pos_in_workspace_view {

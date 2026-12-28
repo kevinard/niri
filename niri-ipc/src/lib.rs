@@ -1874,6 +1874,11 @@ pub struct WindowLayout {
     /// [`Action::ToggleScratchpad`].
     #[serde(default)]
     pub in_scratchpad: bool,
+    /// How the column of this window displays its windows.
+    ///
+    /// Unset for floating windows.
+    #[serde(default)]
+    pub column_display: Option<ColumnDisplay>,
 }
 
 /// Output configuration change result.
