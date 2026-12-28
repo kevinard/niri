@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use niri_config::Config;
-use niri_ipc::{ColumnDisplay, Placement, SizeChange, WorkspaceReferenceArg};
+use niri_ipc::{ColumnDisplay, PinSide, Placement, SizeChange, WorkspaceReferenceArg};
 use smithay::wayland::xdg_activation::XdgActivationToken;
 use wayland_client::protocol::wl_surface::WlSurface;
 
@@ -339,4 +339,33 @@ fn placement_can_open_floating() {
         width: 500,
     };
     assert_eq!(placed(&mut f, id, &c, "c"), floating);
+}
+
+#[test]
+fn placement_can_pin_the_column() {
+    let (mut f, id) = set_up();
+    let a = open(&mut f, id, "a", None, Present::Never);
+    open(&mut f, id, "b", None, Present::Never);
+
+    let token = f.niri().register_spawn_placement(Placement {
+        workspace: workspace("one"),
+        width: Some(SizeChange::SetFixed(500)),
+        pinned: Some(PinSide::Left),
+        ..Default::default()
+    });
+    let c = open(&mut f, id, "c", Some(&token), Present::BeforeInitial);
+
+    // The pin puts the column at the start of the strip.
+    assert_eq!(placed(&mut f, id, &c, "c"), tiled("one", 1, 500));
+    assert_eq!(placed(&mut f, id, &a, "a").column, Some(2));
+    let pins: Vec<_> = f
+        .niri()
+        .layout
+        .active_workspace()
+        .unwrap()
+        .scrolling()
+        .columns()
+        .map(|col| col.pinned())
+        .collect();
+    assert_eq!(pins, [Some(PinSide::Left), None, None]);
 }
