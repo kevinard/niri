@@ -69,6 +69,7 @@
       <entry name="urgent" value="2" summary="requested attention"/>
       <entry name="scratchpad" value="4" summary="in the scratchpad, shown or hidden"/>
       <entry name="tabbed" value="8" summary="in a column that shows its windows as tabs"/>
+      <entry name="hidden_tab" value="16" summary="behind another tab of its column"/>
     </enum>
 
     <enum name="pin_side">

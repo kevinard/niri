@@ -995,6 +995,7 @@ impl<W: LayoutElement> Tile<W> {
             pinned: None,
             in_scratchpad: self.scratchpad,
             column_display: None,
+            is_hidden_tab: false,
         }
     }
 

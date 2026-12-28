@@ -4919,19 +4919,22 @@ fn ipc_layout_reports_column_display() {
         let mut displays: Vec<_> = layout
             .workspaces()
             .flat_map(|(_, _, ws)| ws.tiles_with_ipc_layouts())
-            .map(|(tile, layout)| (*tile.window().id(), layout.column_display))
+            .map(|(tile, layout)| (*tile.window().id(), layout))
             .collect();
         displays.sort_by_key(|(id, _)| *id);
         displays
             .into_iter()
-            .map(|(_, display)| display)
+            .map(|(_, layout)| (layout.column_display, layout.is_hidden_tab))
             .collect::<Vec<_>>()
     };
-    let normal = Some(ColumnDisplay::Normal);
-    let tabbed = Some(ColumnDisplay::Tabbed);
+    let normal = (Some(ColumnDisplay::Normal), false);
+    let shown = (Some(ColumnDisplay::Tabbed), false);
+    let hidden = (Some(ColumnDisplay::Tabbed), true);
+    let floating = (None, false);
     assert_eq!(displays(&layout), [normal, normal, normal]);
 
-    // Both windows of the tabbed column say so, and floating windows have no column.
+    // Both windows of the tabbed column say so, one behind the other, and floating windows have
+    // no column.
     check_ops_on_layout(
         &mut layout,
         [
@@ -4940,7 +4943,10 @@ fn ipc_layout_reports_column_display() {
             Op::ToggleColumnTabbedDisplay,
         ],
     );
-    assert_eq!(displays(&layout), [tabbed, tabbed, None]);
+    assert_eq!(displays(&layout), [hidden, shown, floating]);
+
+    check_ops_on_layout(&mut layout, [Op::FocusWindowUp]);
+    assert_eq!(displays(&layout), [shown, hidden, floating]);
 }
 
 fn arbitrary_spacing() -> impl Strategy<Value = f64> {
