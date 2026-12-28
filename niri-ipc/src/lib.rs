@@ -1644,6 +1644,13 @@ pub struct Output {
     pub logical: Option<LogicalOutput>,
     /// Maximum bits per channel (bit depth), if known.
     pub max_bpc: Option<u8>,
+    /// Where the output is plugged into a DisplayPort MST hub or dock, if it is.
+    ///
+    /// This is the kernel's `PATH` connector property, for example `mst:95-1`: the connector that
+    /// the hub is plugged into, then the port numbers on the way to the output. Connector names
+    /// behind a hub follow the order in which the outputs appear and can change; the ports do not.
+    #[serde(default)]
+    pub path: Option<String>,
 }
 
 /// Output mode.

@@ -2247,6 +2247,7 @@ impl Tty {
                         .as_unsigned_range()
                         .map(|v| v as u8)
                 });
+                let path = props.as_ref().and_then(|p| p.get_path());
 
                 let ipc_output = niri_ipc::Output {
                     name: connector_name,
@@ -2261,6 +2262,7 @@ impl Tty {
                     vrr_enabled,
                     logical,
                     max_bpc,
+                    path,
                 };
 
                 ipc_outputs.insert(id, ipc_output);
@@ -3374,6 +3376,13 @@ fn get_edid_info(
     libdisplay_info::info::Info::parse_edid(&data).context("error parsing EDID")
 }
 
+/// Reads the NUL-terminated string in a `PATH` connector property.
+fn parse_path_blob(data: &[u8]) -> Option<String> {
+    let path = data.split(|byte| *byte == 0).next()?;
+    let path = std::str::from_utf8(path).ok()?;
+    (!path.is_empty()).then(|| path.to_owned())
+}
+
 impl<'a> ConnectorProperties<'a> {
     fn try_new(device: &'a DrmDevice, connector: connector::Handle) -> anyhow::Result<Self> {
         let prop_vals = device
@@ -3425,6 +3434,21 @@ impl<'a> ConnectorProperties<'a> {
             },
             _ => bail!("panel orientation has wrong value type"),
         }
+    }
+
+    /// Returns the `PATH` property, which only MST connectors have.
+    fn get_path(&self) -> Option<String> {
+        let (info, value) = self.find(c"PATH").ok()?;
+        let blob = info.value_type().convert_value(*value).as_blob()?;
+        if blob == 0 {
+            return None;
+        }
+        let data = self
+            .device
+            .get_property_blob(blob)
+            .map_err(|err| warn!("error getting PATH blob value: {err:?}"))
+            .ok()?;
+        parse_path_blob(&data)
     }
 
     fn reset_hdr(&mut self) -> anyhow::Result<()> {
@@ -3641,7 +3665,21 @@ mod tests {
     use niri_config::output::Modeline;
     use niri_ipc::{HSyncPolarity, VSyncPolarity};
 
-    use crate::backend::tty::{calculate_drm_mode_from_modeline, calculate_mode_cvt};
+    use crate::backend::tty::{
+        calculate_drm_mode_from_modeline, calculate_mode_cvt, parse_path_blob,
+    };
+
+    #[test]
+    fn path_blob_is_read_up_to_its_nul() {
+        assert_eq!(
+            parse_path_blob(b"mst:95-1-8\0").as_deref(),
+            Some("mst:95-1-8")
+        );
+        assert_eq!(parse_path_blob(b"mst:95-2").as_deref(), Some("mst:95-2"));
+        assert_eq!(parse_path_blob(b"\0"), None);
+        assert_eq!(parse_path_blob(b""), None);
+        assert_eq!(parse_path_blob(b"\xff\0"), None);
+    }
 
     #[test]
     fn test_calculate_drmmode_from_modeline() {
