@@ -1088,6 +1088,18 @@ impl State {
             Action::PowerOnMonitors => {
                 self.niri.activate_monitors(&mut self.backend);
             }
+            Action::ZoomIn => {
+                self.niri.zoom.zoom_in();
+                self.niri.queue_redraw_all();
+            }
+            Action::ZoomOut => {
+                self.niri.zoom.zoom_out();
+                self.niri.queue_redraw_all();
+            }
+            Action::ToggleZoom => {
+                self.niri.zoom.toggle();
+                self.niri.queue_redraw_all();
+            }
             Action::ToggleDebugTint => {
                 self.backend.toggle_debug_tint();
                 self.niri.queue_redraw_all();
@@ -5387,7 +5399,9 @@ impl State {
         if evt.device().absolute_position_is_global() {
             return Some(Point::from((evt.x(), evt.y())));
         }
-        self.compute_absolute_location(evt, self.niri.output_for_touch())
+        let pos = self.compute_absolute_location(evt, self.niri.output_for_touch())?;
+        let output = self.niri.output_under(pos).map(|(output, _)| output);
+        Some(output.map_or(pos, |output| self.niri.unzoom(output, pos)))
     }
 
     fn on_touch_down<I: InputBackend>(&mut self, evt: I::TouchDownEvent)
@@ -6451,6 +6465,9 @@ fn allowed_when_locked(action: &Action) -> bool {
             | Action::SwitchLayout(_)
             | Action::ToggleKeyboardShortcutsInhibit
             | Action::ToggleTouchpad
+            | Action::ZoomIn
+            | Action::ZoomOut
+            | Action::ToggleZoom
     )
 }
 
@@ -6497,6 +6514,9 @@ fn allowed_during_screenshot(action: &Action) -> bool {
             | Action::PowerOffMonitors
             | Action::PowerOnMonitors
             | Action::ToggleTouchpad
+            | Action::ZoomIn
+            | Action::ZoomOut
+            | Action::ToggleZoom
             // Intended for binds such as volume up/down, lock the screen, etc.
             | Action::Spawn(_)
             | Action::SpawnSh(_)

@@ -77,6 +77,7 @@ pub struct Config {
     pub prefer_no_csd: bool,
     pub cursor: Cursor,
     pub screenshot_path: ScreenshotPath,
+    pub zoom: Zoom,
     pub clipboard: Clipboard,
     pub hotkey_overlay: HotkeyOverlay,
     pub config_notification: ConfigNotification,
@@ -249,6 +250,10 @@ where
                 "screenshot-path" => {
                     let part = knuffel::Decode::decode_node(node, ctx)?;
                     config.borrow_mut().screenshot_path = part;
+                }
+
+                "zoom" => {
+                    config.borrow_mut().zoom = Zoom::decode_node(node, ctx)?;
                 }
 
                 "layout" => {
@@ -2059,6 +2064,11 @@ mod tests {
             screenshot_path: ScreenshotPath(
                 Some(
                     "~/Screenshots/screenshot.png",
+                ),
+            ),
+            zoom: Zoom(
+                FloatOrInt(
+                    1.0,
                 ),
             ),
             clipboard: Clipboard {

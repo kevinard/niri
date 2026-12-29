@@ -64,6 +64,16 @@ impl Default for ScreenshotPath {
     }
 }
 
+/// How much the screen is magnified at startup.
+#[derive(knuffel::Decode, Debug, Clone, Copy, PartialEq)]
+pub struct Zoom(#[knuffel(argument)] pub FloatOrInt<1, 10>);
+
+impl Default for Zoom {
+    fn default() -> Self {
+        Self(FloatOrInt(1.))
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct HotkeyOverlay {
     pub skip_at_startup: bool,

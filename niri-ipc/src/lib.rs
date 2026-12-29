@@ -1105,6 +1105,12 @@ pub enum Action {
         #[cfg_attr(feature = "clap", arg(long))]
         reference: Option<WorkspaceReferenceArg>,
     },
+    /// Magnify the screen around the pointer.
+    ZoomIn {},
+    /// Magnify the screen less.
+    ZoomOut {},
+    /// Toggle between no zoom and the last zoom.
+    ToggleZoom {},
     /// Toggle a debug tint on windows.
     ToggleDebugTint {},
     /// Toggle visualization of render element opaque regions.

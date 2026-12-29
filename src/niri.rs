@@ -172,6 +172,7 @@ use crate::render_helpers::blur::BlurOptions;
 use crate::render_helpers::border::BorderRenderElement;
 use crate::render_helpers::clipped_surface::ClippedSurfaceRenderElement;
 use crate::render_helpers::debug::push_opaque_regions;
+use crate::render_helpers::offscreen::OffscreenRenderElement;
 use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
 use crate::render_helpers::renderer::NiriRenderer;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
@@ -205,6 +206,7 @@ use crate::window::{
     InitialConfigureState, Mapped, ResolvedWindowRules, SpawnPlacement, SpawnPlacements, Unmapped,
     WindowRef,
 };
+use crate::zoom::{OutputZoom, Zoom};
 
 const CLEAR_COLOR_LOCKED: [f32; 4] = [0.3, 0.1, 0.1, 1.];
 
@@ -468,6 +470,7 @@ pub struct Niri {
     pub pointer_inside_hot_corner: bool,
     pub pointer_constraint_position_hint: Option<Point<f64, Logical>>,
     pub tablet_cursor_location: Option<Point<f64, Logical>>,
+    pub zoom: Zoom,
     pub gesture_swipe_3f_cumulative: Option<(f64, f64)>,
     pub touch_swipe: TouchSwipe,
     pub overview_scroll_swipe_gesture: ScrollSwipeGesture,
@@ -595,6 +598,7 @@ pub struct OutputState {
     /// The same veil with the card's rounded corners, where the border shader is available.
     pub overview_empty_veil: RefCell<BorderRenderElement>,
     pub xray: Xray,
+    pub zoom: OutputZoom,
     pub lock_render_state: LockRenderState,
     pub lock_surface: Option<LockSurface>,
     pub lock_color_buffer: SolidColorBuffer,
@@ -1872,6 +1876,10 @@ impl State {
             libinput_config_changed = true;
         }
 
+        if config.zoom != old_config.zoom {
+            self.niri.zoom.set(config.zoom.0 .0);
+        }
+
         let ignored_nodes_changed =
             config.debug.ignored_drm_devices != old_config.debug.ignored_drm_devices;
 
@@ -2962,6 +2970,8 @@ impl Niri {
             )
             .unwrap();
 
+        let zoom = Zoom::new(config_.zoom.0 .0);
+
         drop(config_);
         let mut niri = Self {
             config,
@@ -3085,6 +3095,7 @@ impl Niri {
             pointer_inside_hot_corner: false,
             pointer_constraint_position_hint: None,
             tablet_cursor_location: None,
+            zoom,
             gesture_swipe_3f_cumulative: None,
             touch_swipe: TouchSwipe::default(),
             overview_scroll_swipe_gesture: ScrollSwipeGesture::new(),
@@ -3392,6 +3403,7 @@ impl Niri {
             overview_empty_buffer: SolidColorBuffer::new(size, backdrop_color),
             overview_empty_veil: RefCell::new(BorderRenderElement::empty()),
             xray: Xray::new(),
+            zoom: OutputZoom::default(),
             lock_render_state,
             lock_surface: None,
             lock_color_buffer: SolidColorBuffer::new(size, CLEAR_COLOR_LOCKED),
@@ -8161,6 +8173,7 @@ niri_render_elements! {
         Pointer = PointerRenderElements<R>,
         Wayland = WaylandSurfaceRenderElement<R>,
         SolidColor = SolidColorRenderElement,
+        Zoomed = RescaleRenderElement<OffscreenRenderElement>,
         ScreenshotUi = ScreenshotUiRenderElement,
         WindowMruUi = WindowMruUiRenderElement<R>,
         ExitConfirmDialog = ExitConfirmDialogRenderElement,
