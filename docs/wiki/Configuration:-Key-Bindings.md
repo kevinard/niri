@@ -581,6 +581,24 @@ binds {
 The toggle state is combined with the [`off` setting](./Configuration:-Input.md#pointing-devices) in the config: both the config and the toggle must allow the touchpad for it to be enabled.
 The toggle state resets when niri restarts, and applies to newly hot-plugged touchpads.
 
+#### `zoom-in`, `zoom-out`, `toggle-zoom`
+
+<sup>Since: next release</sup>
+
+Magnify all screens around the pointer, up to ten times.
+`toggle-zoom` switches between no zoom and the last zoom, or two times.
+These also work on the lock screen.
+
+```kdl
+binds {
+    Mod+Alt+WheelScrollUp   { zoom-in; }
+    Mod+Alt+WheelScrollDown { zoom-out; }
+    Mod+Alt+8               { toggle-zoom; }
+}
+```
+
+The zoom that niri starts with is the [`zoom` setting](./Configuration:-Miscellaneous.md#zoom).
+
 #### `move-column-to-new-workspace-below`, `move-column-to-new-workspace-above`, `move-window-to-new-workspace-below`, `move-window-to-new-workspace-above`
 
 <sup>Since: next release</sup>

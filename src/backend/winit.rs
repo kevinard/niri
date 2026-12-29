@@ -337,7 +337,7 @@ impl Winit {
             target: RenderTarget::Output,
             xray: None,
         };
-        let mut elements = niri.render_to_vec(ctx, output, true);
+        let mut elements = niri.render_to_display(ctx, output);
 
         // Visualize the damage, if enabled.
         if niri.debug_draw_damage {
@@ -357,7 +357,9 @@ impl Winit {
                 .unwrap()
         };
 
-        niri.update_primary_scanout_output(output, &res.states);
+        let zoomed_states = niri.take_zoomed_states(output);
+        let states = zoomed_states.as_ref().unwrap_or(&res.states);
+        niri.update_primary_scanout_output(output, states);
 
         if let Some(damage) = res.damage {
             if self
@@ -374,7 +376,7 @@ impl Winit {
 
             self.backend.submit(Some(damage)).unwrap();
 
-            let mut presentation_feedbacks = niri.take_presentation_feedbacks(output, &res.states);
+            let mut presentation_feedbacks = niri.take_presentation_feedbacks(output, states);
             presentation_feedbacks.presented::<_, smithay::utils::Monotonic>(
                 get_monotonic_time(),
                 Refresh::Unknown,
