@@ -18,8 +18,8 @@ use niri_config::input::XkbFile;
 use niri_config::output::MaxBpc;
 use niri_config::window_rule::VrrRule;
 use niri_config::{
-    Bind, Color, Config, CornerRadius, FloatOrInt, GradientInterpolation, Key, Modifiers, OutputName, TrackLayout,
-    WarpMouseToFocusMode, WorkspaceReference, Xkb,
+    Bind, Color, Config, CornerRadius, FloatOrInt, GradientInterpolation, Key, Modifiers,
+    OutputName, TrackLayout, WarpMouseToFocusMode, WorkspaceReference, Xkb,
 };
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::input::{InputTime, Keycode};
@@ -47,7 +47,9 @@ use smithay::desktop::{
     find_popup_root_surface, layer_map_for_output, LayerMap, LayerSurface, PopupGrab, PopupManager,
     PopupUngrabStrategy, Space, Window, WindowSurfaceType,
 };
-use smithay::input::keyboard::{KeymapFile, Layout as KeyboardLayout, LedState, XkbConfig};
+use smithay::input::keyboard::{
+    KeyboardSource, KeymapFile, Layout as KeyboardLayout, LedState, XkbConfig,
+};
 use smithay::input::pointer::{
     CursorIcon, CursorImageStatus, CursorImageSurfaceData, Focus,
     GrabStartData as PointerGrabStartData, MotionEvent,
@@ -143,6 +145,7 @@ use crate::handlers::image_copy_capture::{
 };
 use crate::handlers::virtual_keyboard::VirtualKeyboardKeymap;
 use crate::handlers::{configure_lock_surface, XDG_ACTIVATION_TOKEN_TIMEOUT};
+use crate::input::key_filter::KeyFilter;
 use crate::input::pick_color_grab::PickColorGrab;
 use crate::input::scroll_swipe_gesture::ScrollSwipeGesture;
 use crate::input::scroll_tracker::ScrollTracker;
@@ -406,6 +409,7 @@ pub struct Niri {
     pub pending_tablet_release_binds: HashMap<u32, Bind>,
     pub bind_cooldown_timers: HashMap<Key, RegistrationToken>,
     pub bind_repeat_timer: Option<RegistrationToken>,
+    pub key_filter: KeyFilter<(KeyboardSource, Keycode)>,
     pub keyboard_focus: KeyboardFocus,
     pub layer_shell_on_demand_focus: Option<LayerSurface>,
     pub idle_inhibiting_surfaces: HashSet<WlSurface>,
@@ -1866,6 +1870,9 @@ impl State {
             );
         }
 
+        let sticky_keys_disabled =
+            old_config.input.keyboard.sticky_keys && !config.input.keyboard.sticky_keys;
+
         if config.input.touchpad != old_config.input.touchpad
             || config.input.mouse != old_config.input.mouse
             || config.input.trackball != old_config.input.trackball
@@ -1994,6 +2001,10 @@ impl State {
         drop(old_config);
 
         // Now with a &mut self we can reload the xkb config.
+        if sticky_keys_disabled {
+            self.clear_sticky_modifiers();
+        }
+
         if reload_xkb {
             self.load_configured_keymap();
         }
@@ -3063,6 +3074,7 @@ impl Niri {
             pending_tablet_release_binds: HashMap::new(),
             bind_cooldown_timers: HashMap::new(),
             bind_repeat_timer: Option::default(),
+            key_filter: KeyFilter::default(),
             presentation_state,
             security_context_state,
             gamma_control_manager_state,
@@ -7418,6 +7430,7 @@ impl Niri {
     }
 
     pub fn clear_keyboard_and_tablet_input_state(&mut self) {
+        self.key_filter = KeyFilter::default();
         self.suppressed_keys.clear();
         self.suppressed_tablet_buttons.clear();
         self.pending_release_binds.clear();

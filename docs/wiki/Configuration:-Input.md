@@ -221,6 +221,28 @@ input {
 }
 ```
 
+#### Sticky, Slow and Bounce Keys
+
+<sup>Since: next release</sup>
+
+These help when pressing several keys at once, or pressing just one of them, is hard.
+They apply to physical keyboards, not to on-screen keyboards or input methods.
+
+- `sticky-keys`: a modifier (Shift, Ctrl, Alt, Super, AltGr) pressed and released alone applies to the next key or click.
+  Pressed twice in a row, it stays on until pressed a third time.
+- `slow-keys`: a key counts only once held for this many milliseconds.
+- `bounce-keys`: another press of the same key within this many milliseconds of its release is ignored.
+
+```kdl
+input {
+    keyboard {
+        sticky-keys
+        slow-keys 300
+        bounce-keys 300
+    }
+}
+```
+
 ### Pointing Devices
 
 Most settings for the pointing devices are passed directly to libinput.

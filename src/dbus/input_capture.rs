@@ -1003,6 +1003,8 @@ pub fn remove_device<D: Device + 'static>(state: &mut State, device: &D) {
         return;
     };
 
+    state.niri.key_filter.forget(|(owner, _)| *owner == source);
+
     let keyboard = state.niri.seat.get_keyboard().unwrap();
     let before = keyboard.pressed_keys();
     keyboard.release_source(state, source);

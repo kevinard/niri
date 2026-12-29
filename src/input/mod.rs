@@ -47,6 +47,7 @@ use smithay::wayland::virtual_keyboard::VirtualKeyboardDevice;
 use touch_overview_grab::TouchOverviewGrab;
 use touch_swipe::{FrameAction, TouchSwipeKind, UpAction};
 
+use self::key_filter::{Change, KeyKind, Options as KeyFilterOptions, Press};
 use self::move_grab::MoveGrab;
 use self::pick_color_grab::PickColorGrab;
 use self::pick_window_grab::PickWindowGrab;
@@ -69,6 +70,7 @@ use crate::window::Mapped;
 
 pub mod backend_ext;
 pub mod click_grab;
+pub mod key_filter;
 pub mod move_grab;
 pub mod pick_color_grab;
 pub mod pick_window_grab;
@@ -501,6 +503,9 @@ impl State {
     {
         let device = event.device();
         let virtual_keyboard = (&device as &dyn Any).downcast_ref::<VirtualKeyboardDevice>();
+        let key_code = event.key_code();
+        let state = event.state();
+        let time = Event::time(&event);
 
         // Restore the real keymap if required (the virtual keyboard uses its own one).
         if virtual_keyboard.is_none() {
@@ -537,11 +542,138 @@ impl State {
             source
         };
 
+        #[cfg(feature = "dbus")]
+        let remote = (&device as &dyn Any)
+            .downcast_ref::<remote_keyboard::RemoteKeyboardDevice>()
+            .is_some();
+        #[cfg(not(feature = "dbus"))]
+        let remote = false;
+
+        if virtual_keyboard.is_some() || remote {
+            self.process_key(source, !remote, key_code, state, time, consumed_by_a11y);
+            return;
+        }
+
+        // Sticky, slow and bounce keys decide what a physical keyboard's key does.
+        let options = self.key_filter_options();
+        let key = (source, key_code);
+        let kind = self.key_kind(key_code);
+        let filter = &mut self.niri.key_filter;
+        let time_since = Duration::from_micros(time.micros());
+        let changes = match state {
+            KeyState::Pressed => match filter.press(options, key, kind, time_since) {
+                Press::Changes(changes) => changes,
+                Press::Wait { delay, number } => {
+                    let timer = Timer::from_duration(delay);
+                    let res = self
+                        .niri
+                        .event_loop
+                        .insert_source(timer, move |_, _, state| {
+                            let time = InputTime::now();
+                            let options = state.key_filter_options();
+                            let changes = state.niri.key_filter.held(
+                                options,
+                                key,
+                                number,
+                                Duration::from_micros(time.micros()),
+                            );
+                            state.apply_key_changes(changes, time, &mut false);
+                            TimeoutAction::Drop
+                        });
+                    if let Err(err) = res {
+                        warn!("error waiting for a slow key: {err:?}");
+                    }
+                    return;
+                }
+            },
+            KeyState::Released => filter.release(options, key, kind, time_since),
+        };
+        self.apply_key_changes(changes, time, consumed_by_a11y);
+    }
+
+    fn key_filter_options(&self) -> KeyFilterOptions {
+        let config = self.niri.config.borrow();
+        let config = &config.input.keyboard;
+        let duration = |millis: u16| (millis > 0).then(|| Duration::from_millis(u64::from(millis)));
+        KeyFilterOptions {
+            sticky: config.sticky_keys,
+            slow: duration(config.slow_keys),
+            bounce: duration(config.bounce_keys),
+        }
+    }
+
+    fn key_kind(&mut self, key_code: Keycode) -> KeyKind {
+        let keyboard = self.niri.seat.get_keyboard().unwrap();
+        let keysym = keyboard.with_xkb_state(self, |context| {
+            let xkb = context.xkb().lock().unwrap();
+            // SAFETY: xkb_state does not outlive xkb.
+            let layout = unsafe { Layout(xkb.state().key_get_layout(key_code)) };
+            xkb.raw_syms_for_key_in_layout(key_code, layout)
+                .first()
+                .copied()
+        });
+        match keysym {
+            Some(
+                Keysym::Shift_L
+                | Keysym::Shift_R
+                | Keysym::Control_L
+                | Keysym::Control_R
+                | Keysym::Alt_L
+                | Keysym::Alt_R
+                | Keysym::Meta_L
+                | Keysym::Meta_R
+                | Keysym::Super_L
+                | Keysym::Super_R
+                | Keysym::Hyper_L
+                | Keysym::Hyper_R
+                | Keysym::ISO_Level3_Shift
+                | Keysym::ISO_Level5_Shift,
+            ) => KeyKind::Modifier,
+            Some(keysym) if keysym.is_modifier_key() => KeyKind::Lock,
+            _ => KeyKind::Other,
+        }
+    }
+
+    fn apply_key_changes(
+        &mut self,
+        changes: Vec<Change<(KeyboardSource, Keycode)>>,
+        time: InputTime,
+        consumed_by_a11y: &mut bool,
+    ) {
+        if !changes.is_empty() {
+            self.restore_configured_keymap();
+        }
+        for Change { key, pressed } in changes {
+            let (source, key_code) = key;
+            let state = if pressed {
+                KeyState::Pressed
+            } else {
+                KeyState::Released
+            };
+            self.process_key(source, true, key_code, state, time, consumed_by_a11y);
+        }
+    }
+
+    /// Releases the modifiers that sticky keys keep pressed.
+    pub fn clear_sticky_modifiers(&mut self) {
+        let changes = self.niri.key_filter.clear_sticky();
+        self.apply_key_changes(changes, InputTime::now(), &mut false);
+    }
+
+    /// `local` is false for the keys of remote desktop sessions.
+    fn process_key(
+        &mut self,
+        source: KeyboardSource,
+        local: bool,
+        key_code: Keycode,
+        state: KeyState,
+        time: InputTime,
+        consumed_by_a11y: &mut bool,
+    ) {
         let mod_key = self.backend.mod_key(&self.niri.config.borrow());
 
         let serial = SERIAL_COUNTER.next_serial();
-        let time = Event::time(&event);
-        let pressed = event.state() == KeyState::Pressed;
+        let pressed = state == KeyState::Pressed;
 
         // Stop bind key repeat on any release. This won't work 100% correctly in cases like:
         // 1. Press Mod
@@ -569,18 +701,12 @@ impl State {
         // other changes.
         #[cfg(feature = "dbus")]
         let block = {
-            let block = self.a11y_process_key(
-                Duration::from_micros(time.micros()),
-                event.key_code(),
-                event.state(),
-            );
+            let block =
+                self.a11y_process_key(Duration::from_micros(time.micros()), key_code, state);
             if block != KbMonBlock::Pass {
                 *consumed_by_a11y = true;
             }
-            if let Some(code) = event.key_code().raw().checked_sub(8) {
-                let local = (&device as &dyn Any)
-                    .downcast_ref::<remote_keyboard::RemoteKeyboardDevice>()
-                    .is_none();
+            if let Some(code) = key_code.raw().checked_sub(8) {
                 if crate::dbus::input_capture::key(
                     self,
                     source,
@@ -598,8 +724,8 @@ impl State {
             if block == KbMonBlock::ModifierFirstPress {
                 // A pending release action recorded for the key must still run.
                 if !pressed {
-                    if let Some(bind) = self.niri.pending_release_binds.remove(&event.key_code()) {
-                        self.niri.suppressed_keys.remove(&event.key_code());
+                    if let Some(bind) = self.niri.pending_release_binds.remove(&key_code) {
+                        self.niri.suppressed_keys.remove(&key_code);
                         self.handle_bind(bind, false, time);
                     }
                 }
@@ -608,18 +734,14 @@ impl State {
             block
         };
         #[cfg(not(feature = "dbus"))]
-        let _ = consumed_by_a11y;
+        let _ = (consumed_by_a11y, local);
 
         // We can't use smithay's `input` here because we want to forward _and_ handle
         // events for modifier keys. This lets us do things like bind Control_L to an
         // action without confusing applications about its state.
         let keyboard = self.niri.seat.get_keyboard().unwrap();
-        let Some((result, mods_changed)) = keyboard.input_intercept(
-            source,
-            self,
-            event.key_code(),
-            event.state(),
-            |this, mods, keysym| {
+        let Some((result, mods_changed)) =
+            keyboard.input_intercept(source, self, key_code, state, |this, mods, keysym| {
                 let key_code = keysym.raw_code();
                 let modifiers = modifiers_from_state(*mods);
 
@@ -628,9 +750,7 @@ impl State {
                     && mods.ctrl
                     && mods.alt
                     && u32::from(key_code) == 9
-                    && (&device as &dyn Any)
-                        .downcast_ref::<remote_keyboard::RemoteKeyboardDevice>()
-                        .is_none()
+                    && local
                     && crate::dbus::input_capture::disable(this)
                 {
                     this.niri.suppressed_keys.insert(key_code);
@@ -855,21 +975,14 @@ impl State {
                 }
 
                 res
-            },
-        ) else {
+            })
+        else {
             return;
         };
 
         if result.should_forward() {
             // Forward the key to client.
-            keyboard.input_forward(
-                self,
-                event.key_code(),
-                event.state(),
-                serial,
-                time,
-                mods_changed,
-            );
+            keyboard.input_forward(self, key_code, state, serial, time, mods_changed);
         } else if mods_changed {
             keyboard.advertise_modifier_state(self);
         }
@@ -999,6 +1112,9 @@ impl State {
     }
 
     fn release_held_inputs_inner(&mut self, include_pointer: bool, time: InputTime) {
+        // Nothing else releases these, as they are not physically held.
+        self.clear_sticky_modifiers();
+
         let mut binds = Vec::new();
         binds.extend(
             self.niri
@@ -3610,6 +3726,23 @@ impl State {
     where
         I::Device: 'static,
     {
+        let pressed = event.state() == ButtonState::Pressed;
+        let time = event.time();
+        if pressed {
+            self.niri.key_filter.use_modifiers();
+        }
+        self.process_pointer_button::<I>(event);
+        if !pressed {
+            // Sticky modifiers last until the end of the click.
+            let changes = self.niri.key_filter.used_modifiers();
+            self.apply_key_changes(changes, time, &mut false);
+        }
+    }
+
+    fn process_pointer_button<I: InputBackend>(&mut self, event: I::PointerButtonEvent)
+    where
+        I::Device: 'static,
+    {
         use pointer_buttons::Dispatch;
         let button = event.button_code();
         let pressed = event.state() == ButtonState::Pressed;
@@ -3885,9 +4018,8 @@ impl State {
                         button: button_code,
                         location,
                     };
-                    let grab = workspace_label_grab::WorkspaceLabelGrab::new(
-                        start_data, output, ws_id,
-                    );
+                    let grab =
+                        workspace_label_grab::WorkspaceLabelGrab::new(start_data, output, ws_id);
                     pointer.set_grab(self, grab, serial, Focus::Clear);
                     return;
                 }

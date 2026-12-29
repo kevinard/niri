@@ -2473,3 +2473,115 @@ fn redundant_modifier_binds() {
         run("binds { Alt+Alt+Q { release { close-window; }; }; }", input)
     );
 }
+
+const STICKY: &str = "
+    input {
+        keyboard {
+            sticky-keys
+        }
+    }
+
+    binds {
+        Mod+Q { close-window; }
+    }
+";
+
+#[test]
+fn sticky_modifiers_apply_to_the_next_key() {
+    assert_snapshot!(run(STICKY, "+LFSH -LFSH +AB10 -AB10 +AB10 -AB10"), @"
+    +LFSH  50 XK_Shift_L
+        surface key pressed: 42
+        surface modifiers: depressed=1, latched=0, locked=0, group=0
+    -LFSH  50 XK_Shift_L
+    +AB10  61 XK_question
+        surface key pressed: 53
+    -AB10  61 XK_question
+        surface key released: 53
+        surface key released: 42
+        surface modifiers: depressed=0, latched=0, locked=0, group=0
+    +AB10  61 XK_slash
+        surface key pressed: 53
+    -AB10  61 XK_slash
+        surface key released: 53
+    ");
+    // Several modifiers add up, for binds too.
+    assert_snapshot!(run(STICKY, "+LWIN -LWIN +LatQ -LatQ"), @"
+    +LWIN 133 XK_Super_L
+        surface key pressed: 125
+        surface modifiers: depressed=64, latched=0, locked=0, group=0
+    -LWIN 133 XK_Super_L
+    +AD01  24 XK_q
+        niri test-action
+    -AD01  24 XK_q
+        surface key released: 125
+        surface modifiers: depressed=0, latched=0, locked=0, group=0
+    ");
+}
+
+#[test]
+fn sticky_modifiers_lock_when_pressed_twice() {
+    assert_snapshot!(
+        run(
+            STICKY,
+            "+LFSH -LFSH +LFSH -LFSH +AB10 -AB10 +AB10 -AB10 +LFSH -LFSH +AB10 -AB10"
+        ),
+        @"
+        +LFSH  50 XK_Shift_L
+            surface key pressed: 42
+            surface modifiers: depressed=1, latched=0, locked=0, group=0
+        -LFSH  50 XK_Shift_L
+        +LFSH  50 XK_Shift_L
+        -LFSH  50 XK_Shift_L
+        +AB10  61 XK_question
+            surface key pressed: 53
+        -AB10  61 XK_question
+            surface key released: 53
+        +AB10  61 XK_question
+            surface key pressed: 53
+        -AB10  61 XK_question
+            surface key released: 53
+        +LFSH  50 XK_Shift_L
+        -LFSH  50 XK_Shift_L
+            surface key released: 42
+            surface modifiers: depressed=0, latched=0, locked=0, group=0
+        +AB10  61 XK_slash
+            surface key pressed: 53
+        -AB10  61 XK_slash
+            surface key released: 53
+        "
+    );
+}
+
+#[test]
+fn sticky_modifiers_can_still_be_held() {
+    assert_snapshot!(run(STICKY, "+LCTL +AB10 -AB10 -LCTL +AB10 -AB10"), @"
+    +LCTL  37 XK_Control_L
+        surface key pressed: 29
+        surface modifiers: depressed=4, latched=0, locked=0, group=0
+    +AB10  61 XK_slash
+        surface key pressed: 53
+    -AB10  61 XK_slash
+        surface key released: 53
+    -LCTL  37 XK_Control_L
+        surface key released: 29
+        surface modifiers: depressed=0, latched=0, locked=0, group=0
+    +AB10  61 XK_slash
+        surface key pressed: 53
+    -AB10  61 XK_slash
+        surface key released: 53
+    ");
+}
+
+#[test]
+fn sticky_modifiers_last_until_the_end_of_a_click() {
+    assert_snapshot!(run(STICKY, "+LCTL -LCTL +MouseLeft -MouseLeft"), @"
+    +LCTL  37 XK_Control_L
+        surface key pressed: 29
+        surface modifiers: depressed=4, latched=0, locked=0, group=0
+    -LCTL  37 XK_Control_L
+    +MouseLeft
+    -MouseLeft
+        surface key released: 29
+        surface modifiers: depressed=0, latched=0, locked=0, group=0
+    ");
+}

@@ -97,6 +97,11 @@ pub struct Keyboard {
     pub repeat_rate: u8,
     pub track_layout: TrackLayout,
     pub numlock: bool,
+    pub sticky_keys: bool,
+    /// Milliseconds; 0 disables.
+    pub slow_keys: u16,
+    /// Milliseconds; 0 disables.
+    pub bounce_keys: u16,
 }
 
 impl Default for Keyboard {
@@ -108,6 +113,9 @@ impl Default for Keyboard {
             repeat_rate: 25,
             track_layout: Default::default(),
             numlock: Default::default(),
+            sticky_keys: Default::default(),
+            slow_keys: Default::default(),
+            bounce_keys: Default::default(),
         }
     }
 }
@@ -124,12 +132,26 @@ pub struct KeyboardPart {
     pub track_layout: Option<TrackLayout>,
     #[knuffel(child)]
     pub numlock: Option<Flag>,
+    #[knuffel(child)]
+    pub sticky_keys: Option<Flag>,
+    #[knuffel(child, unwrap(argument))]
+    pub slow_keys: Option<u16>,
+    #[knuffel(child, unwrap(argument))]
+    pub bounce_keys: Option<u16>,
 }
 
 impl MergeWith<KeyboardPart> for Keyboard {
     fn merge_with(&mut self, part: &KeyboardPart) {
-        merge_clone!((self, part), xkb, repeat_delay, repeat_rate, track_layout);
-        merge!((self, part), numlock);
+        merge_clone!(
+            (self, part),
+            xkb,
+            repeat_delay,
+            repeat_rate,
+            track_layout,
+            slow_keys,
+            bounce_keys,
+        );
+        merge!((self, part), numlock, sticky_keys);
     }
 }
 
