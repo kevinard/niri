@@ -1488,6 +1488,9 @@ mod tests {
                     repeat_rate: 25,
                     track_layout: Window,
                     numlock: false,
+                    sticky_keys: false,
+                    slow_keys: 0,
+                    bounce_keys: 0,
                 },
                 touchpad: Touchpad {
                     off: false,
