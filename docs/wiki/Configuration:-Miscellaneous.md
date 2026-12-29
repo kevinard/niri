@@ -11,6 +11,8 @@ prefer-no-csd
 
 screenshot-path "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"
 
+zoom 1.0
+
 environment {
     QT_QPA_PLATFORM "wayland"
     DISPLAY null
@@ -134,6 +136,22 @@ You can also set this option to `null` to disable saving screenshots to disk.
 ```kdl
 screenshot-path null
 ```
+
+### `zoom`
+
+<sup>Since: next release</sup>
+
+Magnify all screens around the pointer from the start, from `1` (no zoom) to `10`.
+The magnified part of the screen follows the pointer.
+It does not follow the keyboard focus.
+
+Screenshots and screencasts are not magnified.
+
+```kdl
+zoom 2.0
+```
+
+You can change the zoom at runtime with the [`zoom-in`, `zoom-out` and `toggle-zoom` actions](./Configuration:-Key-Bindings.md#zoom-in-zoom-out-toggle-zoom).
 
 ### `environment`
 
