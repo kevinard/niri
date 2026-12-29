@@ -38,13 +38,13 @@ tracy-client = { version = "0.18.5", default-features = false }
 [workspace.dependencies.smithay]
 # version = "0.4.1"
 git = "https://github.com/kevinard/smithay.git"
-rev = "61ee35c67655ac4d7f3d9baf57acf29a23a9f97a"
+rev = "7e3f87a1a4c55d873c51651ee4f37143d326cf32"
 default-features = false
 
 [workspace.dependencies.smithay-drm-extras]
 # version = "0.1.0"
 git = "https://github.com/kevinard/smithay.git"
-rev = "61ee35c67655ac4d7f3d9baf57acf29a23a9f97a"
+rev = "7e3f87a1a4c55d873c51651ee4f37143d326cf32"
 # path = "../smithay/smithay-drm-extras"
 
 [package]
@@ -83,7 +83,7 @@ glam = "0.33"
 input = { version = "0.10.0", features = ["libinput_1_21"] }
 keyframe = { version = "1.1.1", default-features = false }
 libc = "0.2.189"
-libdisplay-info = "0.3.0"
+libdisplay-info = "0.4.0"
 log = { version = "0.4", features = ["max_level_trace", "release_max_level_debug"] }
 niri-config = { version = "26.4.0", path = "niri-config" }
 niri-ipc = { version = "26.4.0", path = "niri-ipc", features = ["clap"] }

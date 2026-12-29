@@ -1868,9 +1868,9 @@ checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
 
 [[package]]
 name = "libdisplay-info"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59fd96dbb2381ff31f314f07accbdf8550febdcc5cd8761ecaf7c1763361c359"
+checksum = "8a76d03f60b0fb9f6eb573e320ae6e98344801f05dd03afbd26de3f4595d3ea9"
 dependencies = [
  "bitflags 2.13.2",
  "libc",
@@ -1881,9 +1881,9 @@ dependencies = [
 
 [[package]]
 name = "libdisplay-info-derive"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8dc2c710cf5819e91220a446d9e64acc6814386cc22c509c3f0df83c0b874a98"
+checksum = "9fb3870e6a8f3f1b82ed9d35bade1d88f0baf3d7719bfcac32ddeefb035d1638"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1892,9 +1892,9 @@ dependencies = [
 
 [[package]]
 name = "libdisplay-info-sys"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "26590d55b8819f9c6b0d95d9d12dc9edbfd1f2413e88814a33b631ac049bb51f"
+checksum = "fb91b9cdfe1b82f84c79c2206f20bfed429c6074fe25801a957fae5af30ae63f"
 dependencies = [
  "semver",
  "system-deps",
@@ -3386,7 +3386,7 @@ checksum = "e8e2fb0f499abb4d162f2bedad68f5ef91a1682b5a03596ddb67efd37768d100"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/kevinard/smithay.git?rev=61ee35c67655ac4d7f3d9baf57acf29a23a9f97a#61ee35c67655ac4d7f3d9baf57acf29a23a9f97a"
+source = "git+https://github.com/kevinard/smithay.git?rev=7e3f87a1a4c55d873c51651ee4f37143d326cf32#7e3f87a1a4c55d873c51651ee4f37143d326cf32"
 dependencies = [
  "aliasable",
  "appendlist",
@@ -3463,7 +3463,7 @@ dependencies = [
 [[package]]
 name = "smithay-drm-extras"
 version = "0.1.0"
-source = "git+https://github.com/kevinard/smithay.git?rev=61ee35c67655ac4d7f3d9baf57acf29a23a9f97a#61ee35c67655ac4d7f3d9baf57acf29a23a9f97a"
+source = "git+https://github.com/kevinard/smithay.git?rev=7e3f87a1a4c55d873c51651ee4f37143d326cf32#7e3f87a1a4c55d873c51651ee4f37143d326cf32"
 dependencies = [
  "drm",
  "libdisplay-info",
