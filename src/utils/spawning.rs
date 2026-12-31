@@ -208,10 +208,21 @@ mod systemd {
     use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 
     use smithay::reexports::rustix;
+    use smithay::reexports::rustix::event::{poll, PollFd, PollFlags, Timespec};
     use smithay::reexports::rustix::io::{close, read, retry_on_intr, write};
     use smithay::reexports::rustix::pipe::{pipe_with, PipeFlags};
 
     use super::*;
+
+    /// How long the intermediate child waits to be told to exit.
+    ///
+    /// When the grandchild cannot exec, `Command::spawn()` waits for the intermediate child while
+    /// the intermediate child waits for us, so that wait has to end on its own. Otherwise every
+    /// command that does not exist leaves a copy of niri behind.
+    const EXIT_TIMEOUT: Timespec = Timespec {
+        tv_sec: 10,
+        tv_nsec: 0,
+    };
 
     pub fn do_spawn(command: &OsStr, mut process: Command) -> Option<Child> {
         #[cfg(target_env = "gnu")]
@@ -319,7 +330,8 @@ mod systemd {
                                 closefrom(raw + 1);
                             }
 
-                            let _ = read_all(pipe, &mut [0]);
+                            let mut fds = [PollFd::new(&pipe, PollFlags::IN)];
+                            let _ = retry_on_intr(|| poll(&mut fds, Some(&EXIT_TIMEOUT)));
                         }
 
                         libc::_exit(0)
