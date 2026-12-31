@@ -217,6 +217,24 @@ pub fn init(renderer: &mut GlesRenderer) {
     if !data.insert_if_missing(|| shaders) {
         error!("shaders were already compiled");
     }
+
+    release_compiler(renderer);
+}
+
+/// Free what the driver kept for compiling. Custom shaders compiled later load it again.
+fn release_compiler(renderer: &mut GlesRenderer) {
+    // SAFETY: the call has no preconditions, and leaves compiled programs intact.
+    if let Err(err) = renderer.with_context(|gl| unsafe { gl.ReleaseShaderCompiler() }) {
+        warn!("error releasing the shader compiler: {err:?}");
+        return;
+    }
+
+    // Compiling leaves megabytes of small freed blocks at the bottom of the heap.
+    #[cfg(target_env = "gnu")]
+    // SAFETY: malloc_trim is thread-safe and only returns unused pages.
+    unsafe {
+        libc::malloc_trim(0);
+    }
 }
 
 fn compile_resize_program(
