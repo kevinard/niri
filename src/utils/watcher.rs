@@ -1,20 +1,93 @@
 //! File modification watcher.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, SystemTime};
 use std::{io, thread};
 
 use niri_config::{Config, ConfigParseResult, ConfigPath};
 use smithay::reexports::calloop::channel::SyncSender;
+use smithay::reexports::rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
+use smithay::reexports::rustix::fs::inotify;
+use smithay::reexports::rustix::io::{read, retry_on_intr, write};
 
 use crate::niri::State;
 
+/// How often to look at the files when inotify cannot watch their directories.
 const POLLING_INTERVAL: Duration = Duration::from_millis(500);
+
+/// How often to look at them otherwise. Only the directories that hold the files and what they
+/// link to are watched, so this catches, for example, a link replaced further up the path.
+const WATCHED_INTERVAL: Duration = Duration::from_secs(10);
+
+/// How long a program that replaces a file gets to finish writing it.
+const SETTLE: Duration = Duration::from_millis(100);
 
 pub struct Watcher {
     load_config: mpsc::Sender<Option<String>>,
+
+    /// Wakes the thread for `load_config`. `None` while it polls.
+    wake: Option<Arc<OwnedFd>>,
+}
+
+/// Sleeps until the watched files may have changed.
+struct Events {
+    inotify: OwnedFd,
+    wake: Arc<OwnedFd>,
+}
+
+impl Events {
+    fn new() -> io::Result<Self> {
+        Ok(Self {
+            inotify: inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK)?,
+            wake: Arc::new(eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?),
+        })
+    }
+
+    /// Watches the directories of `files`, and returns whether all of them could be.
+    fn watch<'a>(&self, files: impl Iterator<Item = &'a Path>) -> bool {
+        let directories: BTreeSet<PathBuf> = files
+            .flat_map(|file| [Some(file.to_owned()), file.canonicalize().ok()])
+            .flatten()
+            .filter_map(|file| file.parent().map(Path::to_owned))
+            .collect();
+
+        // Adding a watch again is harmless, and follows a directory that was replaced. A stale one
+        // only causes an extra check.
+        let watched = directories.iter().filter(|directory| {
+            inotify::add_watch(
+                &self.inotify,
+                directory.as_path(),
+                inotify::WatchFlags::CLOSE_WRITE
+                    | inotify::WatchFlags::ATTRIB
+                    | inotify::WatchFlags::CREATE
+                    | inotify::WatchFlags::DELETE
+                    | inotify::WatchFlags::MOVE,
+            )
+            .is_ok()
+        });
+        watched.count() == directories.len()
+    }
+
+    fn wait(&self, timeout: Duration) {
+        let timeout = Timespec::try_from(timeout).ok();
+        let mut fds = [
+            PollFd::new(&self.inotify, PollFlags::IN),
+            PollFd::new(&*self.wake, PollFlags::IN),
+        ];
+        let _ = retry_on_intr(|| poll(&mut fds, timeout.as_ref()));
+        if !fds[0].revents().is_empty() {
+            thread::sleep(SETTLE);
+        }
+
+        // Their contents do not matter: the caller compares the files.
+        let mut buffer = [0; 4096];
+        for fd in [self.inotify.as_fd(), self.wake.as_fd()] {
+            while read(fd, &mut buffer).is_ok_and(|count| count > 0) {}
+        }
+    }
 }
 
 struct WatcherInner {
@@ -60,13 +133,31 @@ impl Watcher {
     ) -> Self {
         let (load_config, load_config_rx) = mpsc::channel();
 
+        let events = Events::new()
+            .map_err(|err| warn!("error watching the config, polling instead: {err}"))
+            .ok();
+        let wake = events.as_ref().map(|events| events.wake.clone());
+
         thread::Builder::new()
             .name(format!("Filesystem Watcher for {path:?}"))
             .spawn(move || {
                 let mut inner = WatcherInner::new(path, includes);
 
                 loop {
-                    let mut should_load = match load_config_rx.recv_timeout(POLLING_INTERVAL) {
+                    // Watch before checking below, so that no change falls in between.
+                    let received = if let Some(events) = &events {
+                        let complete = events.watch(inner.files());
+                        events.wait(if complete { WATCHED_INTERVAL } else { POLLING_INTERVAL });
+                        load_config_rx.try_recv().map_err(|err| match err {
+                            mpsc::TryRecvError::Empty => mpsc::RecvTimeoutError::Timeout,
+                            mpsc::TryRecvError::Disconnected => {
+                                mpsc::RecvTimeoutError::Disconnected
+                            }
+                        })
+                    } else {
+                        load_config_rx.recv_timeout(POLLING_INTERVAL)
+                    };
+                    let mut should_load = match received {
                         Ok(path) => {
                             if let Some(path) = path {
                                 inner = WatcherInner::new(
@@ -110,11 +201,26 @@ impl Watcher {
             })
             .unwrap();
 
-        Self { load_config }
+        Self { load_config, wake }
     }
 
     pub fn load_config(&self, path: Option<String>) {
         let _ = self.load_config.send(path);
+        self.wake();
+    }
+
+    fn wake(&self) {
+        if let Some(wake) = &self.wake {
+            let _ = write(wake, &1u64.to_ne_bytes());
+        }
+    }
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        // Disconnect first, so that the woken thread sees it and exits.
+        self.load_config = mpsc::channel().0;
+        self.wake();
     }
 }
 
@@ -147,6 +253,20 @@ impl WatcherInner {
         };
         rv.set_includes(includes);
         rv
+    }
+
+    fn files(&self) -> impl Iterator<Item = &Path> {
+        let config: &[&PathBuf] = match &self.path {
+            ConfigPath::Explicit(path) => &[path],
+            ConfigPath::Regular {
+                user_path,
+                system_path,
+            } => &[user_path, system_path],
+        };
+        let config: Vec<&Path> = config.iter().map(|path| path.as_path()).collect();
+        config
+            .into_iter()
+            .chain(self.includes.keys().map(PathBuf::as_path))
     }
 
     pub fn check(&mut self) -> CheckResult {
@@ -767,5 +887,52 @@ mod tests {
 
             Ok(())
         })
+    }
+
+    /// A running watcher, and how long it takes to report each new config.
+    fn start(dir: &Path) -> (Watcher, calloop::channel::Channel<Result<Config, ()>>) {
+        let path = ConfigPath::Explicit(dir.join("config.kdl"));
+        let (tx, rx) = calloop::channel::sync_channel(1);
+        let process =
+            |path: &ConfigPath| path.load().map_config_res(|res| res.map_err(|err| panic!("{err:?}")));
+        let watcher = Watcher::new(path, Vec::new(), process, tx);
+        // Let the thread start its first wait.
+        thread::sleep(Duration::from_millis(200));
+        (watcher, rx)
+    }
+
+    #[test]
+    fn a_change_and_a_request_wake_the_watcher_and_dropping_it_ends_the_thread() {
+        let sh = Shell::new().unwrap();
+        let dir = sh.create_temp_dir().unwrap();
+        fs::write(dir.path().join("config.kdl"), "// a").unwrap();
+        let (watcher, rx) = start(dir.path());
+
+        let reported = |rx: &calloop::channel::Channel<_>| {
+            let deadline = std::time::Instant::now() + WATCHED_INTERVAL / 2;
+            while std::time::Instant::now() < deadline {
+                match rx.try_recv() {
+                    Ok(_) => return true,
+                    Err(mpsc::TryRecvError::Empty) => thread::sleep(Duration::from_millis(5)),
+                    Err(mpsc::TryRecvError::Disconnected) => return false,
+                }
+            }
+            false
+        };
+
+        // Editors replace the file rather than write to it.
+        fs::write(dir.path().join("new"), "// b").unwrap();
+        fs::rename(dir.path().join("new"), dir.path().join("config.kdl")).unwrap();
+        assert!(reported(&rx), "a replaced file is noticed before the next poll");
+
+        watcher.load_config(None);
+        assert!(reported(&rx), "a request does not wait for the next poll");
+
+        drop(watcher);
+        let deadline = std::time::Instant::now() + WATCHED_INTERVAL / 2;
+        while rx.try_recv() != Err(mpsc::TryRecvError::Disconnected) {
+            assert!(std::time::Instant::now() < deadline, "the thread is still running");
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 }
